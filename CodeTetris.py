@@ -99,8 +99,75 @@ class ScoreManager:
 
 
 class Renderer:
-    def __init__(self, board): ...
-    def draw(self, board, block, score): ...   # vẽ board, rồi block, rồi điểm
+    CELL_SIZE = 30
+    SIDEBAR_WIDTH = 180
+    COLORS = {
+        '#': (110, 110, 110),
+        'I': (0, 240, 240),
+        'O': (240, 240, 0),
+        'T': (160, 0, 240),
+        'S': (0, 240, 0),
+        'Z': (240, 0, 0),
+        'J': (0, 0, 240),
+        'L': (240, 160, 0),
+    }
+
+    def __init__(self, board):
+        # Renderer chi ve; Board va Block quan ly trang thai game.
+        self.board_width = board.w * self.CELL_SIZE
+        self.board_height = board.h * self.CELL_SIZE
+        self.screen = pygame.display.set_mode(
+            (self.board_width + self.SIDEBAR_WIDTH, self.board_height)
+        )
+        pygame.display.set_caption('Tetris OOP')
+        self.title_font = pygame.font.SysFont('consolas', 26, bold=True)
+        self.text_font = pygame.font.SysFont('consolas', 20, bold=True)
+
+    def _draw_cell(self, row, col, kind):
+        if kind == ' ':
+            return
+        color = self.COLORS[kind]
+        rect = pygame.Rect(
+            col * self.CELL_SIZE + 1,
+            row * self.CELL_SIZE + 1,
+            self.CELL_SIZE - 2,
+            self.CELL_SIZE - 2,
+        )
+        pygame.draw.rect(self.screen, color, rect, border_radius=2)
+        if kind != '#':
+            light = tuple(min(255, value + 70) for value in color)
+            pygame.draw.rect(self.screen, light, rect.inflate(-6, -6), 2, border_radius=2)
+
+    def draw(self, board, block, score):
+        self.screen.fill((10, 12, 20))
+
+        # Ve cac o da co dinh va tuong.
+        for row, cells in enumerate(board.grid):
+            for col, kind in enumerate(cells):
+                self._draw_cell(row, col, kind)
+
+        # Ve block dang roi rieng, khong ghi vao Board.grid.
+        if block is not None:
+            for row, col, kind in block.cells():
+                if 0 <= row < board.h and 0 <= col < board.w:
+                    self._draw_cell(row, col, kind)
+
+        # Khu vuc diem nam ben phai ban choi.
+        sidebar = pygame.Rect(
+            self.board_width, 0, self.SIDEBAR_WIDTH, self.board_height
+        )
+        pygame.draw.rect(self.screen, (24, 29, 43), sidebar)
+        x = self.board_width + 20
+        self.screen.blit(
+            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 35)
+        )
+        self.screen.blit(
+            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 110)
+        )
+        self.screen.blit(
+            self.title_font.render(str(score), True, (255, 225, 105)), (x, 145)
+        )
+        pygame.display.flip()
 
 
 class Game:
