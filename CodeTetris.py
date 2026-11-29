@@ -93,14 +93,31 @@ class Board:
 
 
 class ScoreManager:
-    def __init__(self): ...            # score = 0, drop_interval = 500
-    def add_lines(self, lines): ...    # cộng điểm + tăng tốc
-    # thuộc tính: score, drop_interval
+    LINE_SCORES = {0: 0, 1: 100, 2: 300, 3: 500, 4: 800}
+    DEFAULT_DROP_INTERVAL = 500
+    MIN_DROP_INTERVAL = 80
+    SPEEDUP_PER_LINE = 35
+
+    def __init__(self):             # score = 0, drop_interval = 500
+        self.score = 0
+        self.drop_interval = self.DEFAULT_DROP_INTERVAL
+
+    def add_lines(self, lines):   # cộng điểm + tăng tốc
+        if lines <= 0:
+            return
+        self.score += self.LINE_SCORES.get(lines, 0)
+        self.drop_interval = max(
+            self.MIN_DROP_INTERVAL,
+            self.drop_interval - self.SPEEDUP_PER_LINE * lines
+        )
+    
 
 
 class Renderer:
+
     CELL_SIZE = 30
     SIDEBAR_WIDTH = 180
+
     COLORS = {
         '#': (110, 110, 110),
         'I': (0, 240, 240),
