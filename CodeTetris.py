@@ -104,64 +104,87 @@ class Renderer:
 
 
 class Game:
+    FPS = 60
+
     def __init__(self):
         pygame.init()
-        self.screen = pygame.display.set_mode((W * CELL, H * CELL))
-        pygame.display.set_caption("Tetris")
         self.clock = pygame.time.Clock()
+        self.board = Board()                      # bàn chơi chính
+        self.score = ScoreManager()               # quản lý điểm và tốc độ rơi
+        self.renderer = Renderer(self.board)      # bộ vẽ giao diện
+        self.block = self._new_block()            # khối đang rơi hiện tại
+        self.last_drop = pygame.time.get_ticks()  # thời điểm rơi gần nhất (ms)
+        self.running = True                       # trạng thái vòng lặp game
+        self.paused = False                       # trạng thái tạm dừng game
 
-        self.board = Board(W, H)
-        self.score = ScoreManager()
-        self.renderer = Renderer(self.board)
+    def _new_block(self):
+        # tạo ngẫu nhiên 1 trong 7 loại khối Tetris từ SHAPES
+        return Block(random.choice(list(SHAPES.keys())))
 
-        self.block = self.new_block()
+    def _try_move(self, dx, dy):
+        # dịch khối theo (dx, dy) nếu không va chạm, trả về True nếu dịch được
+        if self.board.can_place(self.block, dx=dx, dy=dy):
+            self.block.x += dx
+            self.block.y += dy
+            return True
+        return False
+
+    def _lock_block(self):
+        # cố định khối chạm đáy vào bảng, xóa dòng đầy và sinh khối mới
+        self.board.place(self.block)
+        removed = self.board.clear_lines()
+        self.score.add_lines(removed)
+        self.block = self._new_block()
         self.last_drop = pygame.time.get_ticks()
-        self.running = True
-    def new_block(self):
-        # sinh khối ngẫu nhiên ở đỉnh bảng (thay cho random.randrange(9, 16))
-        return Block(random.choice(list(SHAPES)), x=5, y=0)
+        if not self.board.can_place(self.block):
+            self.running = False
+
     def handle_input(self):
+        # lắng nghe sự kiện bàn phím (A/D/X/W, phím mũi tên, Space, P) và đóng cửa sổ
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
-                c = event.unicode
-                if c == 'a' and self.board.can_place(self.block, dx=-1):
-                    self.block.x -= 1
-                if c == 'd' and self.board.can_place(self.block, dx=1):
-                    self.block.x += 1
-                if c == 'x' and self.board.can_place(self.block, dy=1):
-                    self.block.y += 1
-                if c == 'w':
-                    self.block.rotate(self.board)
-                if c == 'q':
+                c = event.unicode.lower()
+                if c == 'q' or event.key == pygame.K_ESCAPE:
                     self.running = False
-    def update(self): 
-        # cứ drop_interval ms thì khối rơi 1 ô; chạm đáy thì đặt khối, xóa dòng, sinh khối mới
-        now = pygame.time.get_ticks()
-        if now - self.last_drop < self.score.drop_interval:
+                elif c == 'p':
+                    self.paused = not self.paused
+                    self.last_drop = pygame.time.get_ticks()
+                elif not self.paused:
+                    if c == 'a' or event.key == pygame.K_LEFT:
+                        self._try_move(-1, 0)
+                    elif c == 'd' or event.key == pygame.K_RIGHT:
+                        self._try_move(1, 0)
+                    elif c == 'x' or event.key == pygame.K_DOWN:
+                        self._try_move(0, 1)
+                    elif c == 'w' or event.key == pygame.K_UP:
+                        self.block.rotate(self.board)
+                    elif event.key == pygame.K_SPACE:
+                        while self._try_move(0, 1):
+                            pass
+                        self._lock_block()
+
+    def update(self):
+        # tự động cho khối rơi theo chu kỳ drop_interval khi không tạm dừng
+        if self.paused:
             return
-        self.last_drop = now
-
-        if self.board.can_place(self.block, dy=1):
-            self.block.y += 1
-        else:
-            self.board.place(self.block)
-            lines = self.board.clear_lines()
-            self.score.add_lines(lines)
-            pygame.display.set_caption(f"Tetris - Score: {self.score.score}")
-
-            self.block = self.new_block()
-            if not self.board.can_place(self.block):   # không còn chỗ sinh khối: thua
-                self.running = False
+        now = pygame.time.get_ticks()
+        if now - self.last_drop >= self.score.drop_interval:
+            self.last_drop = now
+            if not self._try_move(0, 1):
+                self._lock_block()
 
     def run(self):
-        while self.running:
-            self.handle_input()
-            self.update()
-            self.renderer.draw(self.board, self.block, self.score.score)
-            self.clock.tick(60)
-        pygame.quit()
+        # vòng lặp chính của trò chơi, đảm bảo đóng cửa sổ pygame an toàn khi kết thúc
+        try:
+            while self.running:
+                self.handle_input()
+                self.update()
+                self.renderer.draw(self.board, self.block, self.score.score)
+                self.clock.tick(self.FPS)
+        finally:
+            pygame.quit()
 H = 20
 W = 15
 CELL = 30  # kích thước 1 ô (pixel)
