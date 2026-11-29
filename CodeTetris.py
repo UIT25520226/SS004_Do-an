@@ -104,10 +104,64 @@ class Renderer:
 
 
 class Game:
-    def __init__(self): ...
-    def handle_input(self): ...
-    def update(self): ...              # rơi, chạm đáy, sinh khối mới
-    def run(self): ...
+    def __init__(self):
+        pygame.init()
+        self.screen = pygame.display.set_mode((W * CELL, H * CELL))
+        pygame.display.set_caption("Tetris")
+        self.clock = pygame.time.Clock()
+
+        self.board = Board(W, H)
+        self.score = ScoreManager()
+        self.renderer = Renderer(self.board)
+
+        self.block = self.new_block()
+        self.last_drop = pygame.time.get_ticks()
+        self.running = True
+    def new_block(self):
+        # sinh khối ngẫu nhiên ở đỉnh bảng (thay cho random.randrange(9, 16))
+        return Block(random.choice(list(SHAPES)), x=5, y=0)
+    def handle_input(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.running = False
+            elif event.type == pygame.KEYDOWN:
+                c = event.unicode
+                if c == 'a' and self.board.can_place(self.block, dx=-1):
+                    self.block.x -= 1
+                if c == 'd' and self.board.can_place(self.block, dx=1):
+                    self.block.x += 1
+                if c == 'x' and self.board.can_place(self.block, dy=1):
+                    self.block.y += 1
+                if c == 'w':
+                    self.block.rotate(self.board)
+                if c == 'q':
+                    self.running = False
+    def update(self): 
+        # cứ drop_interval ms thì khối rơi 1 ô; chạm đáy thì đặt khối, xóa dòng, sinh khối mới
+        now = pygame.time.get_ticks()
+        if now - self.last_drop < self.score.drop_interval:
+            return
+        self.last_drop = now
+
+        if self.board.can_place(self.block, dy=1):
+            self.block.y += 1
+        else:
+            self.board.place(self.block)
+            lines = self.board.clear_lines()
+            self.score.add_lines(lines)
+            pygame.display.set_caption(f"Tetris - Score: {self.score.score}")
+
+            self.block = self.new_block()
+            if not self.board.can_place(self.block):   # không còn chỗ sinh khối: thua
+                self.running = False
+
+    def run(self):
+        while self.running:
+            self.handle_input()
+            self.update()
+            self.renderer.draw(self.board, self.block, self.score.score)
+            self.clock.tick(60)
+        pygame.quit()
 H = 20
 W = 15
 CELL = 30  # kích thước 1 ô (pixel)
