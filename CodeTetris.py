@@ -104,18 +104,22 @@ class Renderer:
 
 
 class Game:
+
     FPS = 60
 
     def __init__(self):
         pygame.init()
+        self.screen = pygame.display.set_mode((W * CELL, H * CELL))
+        pygame.display.set_caption("Tetris")
         self.clock = pygame.time.Clock()
-        self.board = Board()                      # bàn chơi chính
-        self.score = ScoreManager()               # quản lý điểm và tốc độ rơi
-        self.renderer = Renderer(self.board)      # bộ vẽ giao diện
-        self.block = self._new_block()            # khối đang rơi hiện tại
-        self.last_drop = pygame.time.get_ticks()  # thời điểm rơi gần nhất (ms)
-        self.running = True                       # trạng thái vòng lặp game
-        self.paused = False                       # trạng thái tạm dừng game
+
+        self.board = Board(W, H)
+        self.score = ScoreManager()
+        self.renderer = Renderer(self.board)
+
+        self.block = self.new_block()
+        self.last_drop = pygame.time.get_ticks()
+        self.running = True
 
     def _new_block(self):
         # tạo ngẫu nhiên 1 trong 7 loại khối Tetris từ SHAPES
@@ -185,6 +189,7 @@ class Game:
                 self.clock.tick(self.FPS)
         finally:
             pygame.quit()
+
 H = 20
 W = 15
 CELL = 30  # kích thước 1 ô (pixel)
