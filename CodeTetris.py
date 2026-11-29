@@ -102,8 +102,15 @@ class ScoreManager:
         self.score = 0
         self.drop_interval = self.DEFAULT_DROP_INTERVAL
 
-    def add_lines(self, lines): ...    # cộng điểm + tăng tốc
-    # thuộc tính: score, drop_interval
+    def add_lines(self, lines):   # cộng điểm + tăng tốc
+        if lines <= 0:
+            return
+        self.score += self.LINE_SCORES.get(lines, 0)
+        self.drop_interval = max(
+            self.MIN_DROP_INTERVAL,
+            self.drop_interval - self.SPEEDUP_PER_LINE * lines
+        )
+    
 
 
 class Renderer:
