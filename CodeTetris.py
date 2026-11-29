@@ -114,8 +114,54 @@ class ScoreManager:
 
 
 class Renderer:
-    def __init__(self, board): ...
-    def draw(self, board, block, score): ...   # vẽ board, rồi block, rồi điểm
+    CELL = 30
+    COLORS = {
+        '#': (110, 110, 110),
+        'I': (0, 240, 240),
+        'O': (240, 240, 0),
+        'T': (160, 0, 240),
+        'S': (0, 240, 0),
+        'Z': (240, 0, 0),
+        'J': (0, 0, 240),
+        'L': (240, 160, 0),
+    }
+    def __init__(self, board):
+        self.cell = self.CELL
+        self.screen = pygame.display.set_mode((board.w * self.cell, board.h * self.cell))
+        pygame.display.set_caption("Tetris - Score: 0")
+        self.font = pygame.font.SysFont("consolas", 20, bold=True)
+        self.last_score = 0
+    def _draw_cell(self, row, col, ch):
+        # vẽ 1 ô vuông màu, viền sáng bên trong (bỏ qua viền sáng cho tường '#')
+        color = self.COLORS[ch]
+        px, py = col * self.cell, row * self.cell
+        pygame.draw.rect(self.screen, color, (px + 1, py + 1, self.cell - 2, self.cell - 2))
+        if ch != '#':
+            light = tuple(min(255, v + 70) for v in color)
+            pygame.draw.rect(self.screen, light,
+                             (px + 3, py + 3, self.cell - 6, self.cell - 6), 2)
+    def draw(self, board, block, score):
+        # vẽ board, rồi block đang rơi, rồi điểm
+        self.screen.fill((0, 0, 0))
+
+        for i in range(board.h):
+            for j in range(board.w):
+                ch = board.grid[i][j]
+                if ch != ' ':
+                    self._draw_cell(i, j, ch)
+
+        for row, col, ch in block.cells():
+            self._draw_cell(row, col, ch)
+
+        # hiển thị điểm ngay trên hàng tường phía trên
+        text = self.font.render(f"Score: {score}", True, (255, 255, 255))
+        self.screen.blit(text, text.get_rect(center=(board.w * self.cell // 2, self.cell // 2)))
+
+        if score != self.last_score:
+            pygame.display.set_caption(f"Tetris - Score: {score}")
+            self.last_score = score
+
+        pygame.display.flip()
 
 
 class Game:
