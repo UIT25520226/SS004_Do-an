@@ -92,6 +92,75 @@ class Board:
         return removed
 
 
+class PieceManager:
+    PREVIEW_COUNT = 3
+
+    def __init__(self):
+        self.bag = []
+        self.next_queue = []
+        self.held_kind = None
+        self.can_hold = True
+        self.reset()
+
+    def _refill_bag(self):
+        # sinh túi 7 khối xáo trộn ngẫu nhiên (7-bag) để phân phối khối công bằng
+        kinds = list(SHAPES.keys())
+        random.shuffle(kinds)
+        self.bag.extend(kinds)
+
+    def _ensure_queue(self):
+        while len(self.next_queue) < self.PREVIEW_COUNT + 1:
+            if not self.bag:
+                self._refill_bag()
+            self.next_queue.append(self.bag.pop(0))
+
+    def reset(self):
+        # khởi tạo lại hàng đợi Next và xóa ô Hold khi bắt đầu ván mới
+        self.bag = []
+        self.next_queue = []
+        self.held_kind = None
+        self.can_hold = True
+        self._ensure_queue()
+
+    def pop_next(self):
+        # lấy khối đầu tiên trong hàng đợi Next ra bàn chơi và bổ sung hàng đợi
+        self._ensure_queue()
+        kind = self.next_queue.pop(0)
+        self._ensure_queue()
+        return Block(kind)
+
+    def peek_next(self, count=None):
+        if count is None:
+            count = self.PREVIEW_COUNT
+        self._ensure_queue()
+        return list(self.next_queue[:count])
+
+    def unlock_hold(self):
+        # mở khóa quyền Hold sau khi khối hiện tại đã cố định xuống bảng
+        self.can_hold = True
+
+    def hold(self, current_block, board):
+        # cất khối đang rơi vào Hold Box hoặc hoán đổi với khối đang giữ (tối đa 1 lần/lượt)
+        if current_block is None or not self.can_hold:
+            return current_block, False
+
+        self._ensure_queue()
+        target_kind = self.held_kind if self.held_kind is not None else self.next_queue[0]
+        candidate = Block(target_kind)
+        if not board.can_place(candidate):
+            return current_block, False
+
+        if self.held_kind is None:
+            self.held_kind = current_block.kind
+            new_block = self.pop_next()
+        else:
+            self.held_kind = current_block.kind
+            new_block = candidate
+
+        self.can_hold = False
+        return new_block, True
+
+
 class ScoreManager:
     LINE_SCORES = {0: 0, 1: 100, 2: 300, 3: 500, 4: 800}
     DEFAULT_DROP_INTERVAL = 500
