@@ -98,19 +98,63 @@ class ScoreManager:
     MIN_DROP_INTERVAL = 80
     SPEEDUP_PER_LINE = 35
 
-    def __init__(self):             # score = 0, drop_interval = 500
+    DIFFICULTIES = {
+        "EASY": {
+            "drop_interval": 700,
+            "min_interval": 120,
+            "speedup": 25,
+            "multiplier": 1.0,
+        },
+        "NORMAL": {
+            "drop_interval": DEFAULT_DROP_INTERVAL,
+            "min_interval": MIN_DROP_INTERVAL,
+            "speedup": SPEEDUP_PER_LINE,
+            "multiplier": 1.0,
+        },
+        "HARD": {
+            "drop_interval": 300,
+            "min_interval": 60,
+            "speedup": 45,
+            "multiplier": 1.5,
+        },
+    }
+    DIFFICULTY_ORDER = ["EASY", "NORMAL", "HARD"]
+
+    def __init__(self, difficulty="NORMAL"):
+        self.best_score = 0
+        self.difficulty = "NORMAL"
         self.score = 0
+        self.lines_cleared = 0
         self.drop_interval = self.DEFAULT_DROP_INTERVAL
+        self.min_drop_interval = self.MIN_DROP_INTERVAL
+        self.speedup_per_line = self.SPEEDUP_PER_LINE
+        self.score_multiplier = 1.0
+        self.reset(difficulty)
+
+    def reset(self, difficulty=None):
+        # đặt lại điểm và tốc độ rơi cho ván mới nhưng giữ nguyên best_score
+        if difficulty in self.DIFFICULTIES:
+            self.difficulty = difficulty
+        config = self.DIFFICULTIES[self.difficulty]
+        self.score = 0
+        self.lines_cleared = 0
+        self.drop_interval = config["drop_interval"]
+        self.min_drop_interval = config["min_interval"]
+        self.speedup_per_line = config["speedup"]
+        self.score_multiplier = config["multiplier"]
 
     def add_lines(self, lines):   # cộng điểm + tăng tốc
         if lines <= 0:
             return
-        self.score += self.LINE_SCORES.get(lines, 0)
+        gained = int(self.LINE_SCORES.get(lines, 0) * self.score_multiplier)
+        self.score += gained
+        self.lines_cleared += lines
+        if self.score > self.best_score:
+            self.best_score = self.score
         self.drop_interval = max(
-            self.MIN_DROP_INTERVAL,
-            self.drop_interval - self.SPEEDUP_PER_LINE * lines
+            self.min_drop_interval,
+            self.drop_interval - self.speedup_per_line * lines
         )
-    
 
 
 class Renderer:
@@ -129,6 +173,12 @@ class Renderer:
         'L': (240, 160, 0),
     }
 
+    DIFFICULTY_COLORS = {
+        "EASY": (80, 225, 130),
+        "NORMAL": (70, 210, 255),
+        "HARD": (255, 100, 100),
+    }
+
     def __init__(self, board):
         # Renderer chi ve; Board va Block quan ly trang thai game.
         self.board_width = board.w * self.CELL_SIZE
@@ -138,7 +188,9 @@ class Renderer:
         )
         pygame.display.set_caption('Tetris OOP')
         self.title_font = pygame.font.SysFont('consolas', 26, bold=True)
-        self.text_font = pygame.font.SysFont('consolas', 20, bold=True)
+        self.text_font = pygame.font.SysFont('consolas', 16, bold=True)
+        self.value_font = pygame.font.SysFont('consolas', 22, bold=True)
+        self.hint_font = pygame.font.SysFont('consolas', 13)
 
     def _draw_cell(self, row, col, kind):
         if kind == ' ':
@@ -155,7 +207,16 @@ class Renderer:
             light = tuple(min(255, value + 70) for value in color)
             pygame.draw.rect(self.screen, light, rect.inflate(-6, -6), 2, border_radius=2)
 
-    def draw(self, board, block, score):
+    def draw(
+        self,
+        board,
+        block,
+        score,
+        best_score=0,
+        lines_cleared=0,
+        difficulty="NORMAL",
+        flip=True,
+    ):
         self.screen.fill((10, 12, 20))
 
         # Ve cac o da co dinh va tuong.
@@ -169,22 +230,69 @@ class Renderer:
                 if 0 <= row < board.h and 0 <= col < board.w:
                     self._draw_cell(row, col, kind)
 
-        # Khu vuc diem nam ben phai ban choi.
+        # Khu vuc thong tin nam ben phai ban choi.
         sidebar = pygame.Rect(
             self.board_width, 0, self.SIDEBAR_WIDTH, self.board_height
         )
         pygame.draw.rect(self.screen, (24, 29, 43), sidebar)
-        x = self.board_width + 20
+        x = self.board_width + 18
+
         self.screen.blit(
-            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 35)
+            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 28)
+        )
+        pygame.draw.line(
+            self.screen,
+            (48, 58, 84),
+            (x, 68),
+            (self.board_width + self.SIDEBAR_WIDTH - 18, 68),
+            2,
+        )
+
+        self.screen.blit(
+            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 86)
         )
         self.screen.blit(
-            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 110)
+            self.title_font.render(str(score), True, (255, 225, 105)), (x, 110)
+        )
+
+        self.screen.blit(
+            self.text_font.render('BEST', True, (155, 170, 197)), (x, 162)
         )
         self.screen.blit(
-            self.title_font.render(str(score), True, (255, 225, 105)), (x, 145)
+            self.value_font.render(str(max(score, best_score)), True, (120, 230, 255)),
+            (x, 184),
         )
-        pygame.display.flip()
+
+        self.screen.blit(
+            self.text_font.render('LINES', True, (155, 170, 197)), (x, 234)
+        )
+        self.screen.blit(
+            self.value_font.render(str(lines_cleared), True, (240, 242, 250)),
+            (x, 256),
+        )
+
+        self.screen.blit(
+            self.text_font.render('MODE', True, (155, 170, 197)), (x, 308)
+        )
+        mode_color = self.DIFFICULTY_COLORS.get(difficulty, (240, 242, 250))
+        badge_rect = pygame.Rect(x, 332, self.SIDEBAR_WIDTH - 36, 30)
+        pygame.draw.rect(self.screen, (15, 19, 30), badge_rect, border_radius=6)
+        pygame.draw.rect(self.screen, mode_color, badge_rect, 1, border_radius=6)
+        mode_surf = self.text_font.render(difficulty, True, mode_color)
+        self.screen.blit(mode_surf, mode_surf.get_rect(center=badge_rect.center))
+
+        # Goi y phim tat nhanh o cuoi sidebar.
+        self.screen.blit(
+            self.hint_font.render('P / ESC : Pause', True, (130, 145, 175)),
+            (x, self.board_height - 58),
+        )
+        self.screen.blit(
+            self.hint_font.render('SPACE   : Drop', True, (130, 145, 175)),
+            (x, self.board_height - 36),
+        )
+
+        if flip:
+            pygame.display.flip()
 
 
 class Game:
