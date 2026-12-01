@@ -1216,6 +1216,7 @@ class Game:
         pygame.init()
         self.clock = pygame.time.Clock()
         self.board = Board()                      # bàn chơi chính
+        self.pieces = PieceManager()              # quản lý hàng đợi Next và ô Hold
         self.score = ScoreManager()               # quản lý điểm, độ khó và tốc độ rơi
         self.keybindings = KeyBindings()          # quản lý ánh xạ phím điều khiển tùy chỉnh
         self.renderer = Renderer(self.board)      # bộ vẽ giao diện bàn chơi
@@ -1232,8 +1233,8 @@ class Game:
         return self.state == self.STATE_PAUSED
 
     def _new_block(self):
-        # tạo ngẫu nhiên 1 trong 7 loại khối Tetris từ SHAPES
-        return Block(random.choice(list(SHAPES.keys())))
+        # lấy khối tiếp theo từ hàng đợi 7-bag của PieceManager
+        return self.pieces.pop_next()
 
     def _change_state(self, new_state):
         # chuyển trạng thái màn hình và làm mới bộ đếm thời gian khi quay lại chơi
@@ -1244,8 +1245,9 @@ class Game:
             self.last_drop = pygame.time.get_ticks()
 
     def start_new_game(self):
-        # khởi tạo lại bàn chơi, điểm số theo độ khó đã chọn và bắt đầu ván mới
+        # khởi tạo lại bàn chơi, hàng đợi khối, điểm số và bắt đầu ván mới
         self.board = Board()
+        self.pieces.reset()
         self.score.reset(self.menu.selected_difficulty)
         self.block = self._new_block()
         self._change_state(self.STATE_PLAYING)
@@ -1258,9 +1260,17 @@ class Game:
             return True
         return False
 
+    def _hold_current_block(self):
+        # cất hoặc đổi khối đang rơi với ô Hold nếu lượt hiện tại chưa dùng Hold
+        new_block, swapped = self.pieces.hold(self.block, self.board)
+        if swapped:
+            self.block = new_block
+            self.last_drop = pygame.time.get_ticks()
+
     def _lock_block(self):
-        # cố định khối chạm đáy vào bảng, xóa dòng đầy và kiểm tra Game Over
+        # cố định khối chạm đáy vào bảng, mở khóa Hold, xóa dòng đầy và kiểm tra Game Over
         self.board.place(self.block)
+        self.pieces.unlock_hold()
         removed = self.board.clear_lines()
         self.score.add_lines(removed)
         next_block = self._new_block()
@@ -1285,6 +1295,8 @@ class Game:
                 self._try_move(0, 1)
             elif self.keybindings.matches("ROTATE", event):
                 self.block.rotate(self.board)
+            elif self.keybindings.matches("HOLD", event):
+                self._hold_current_block()
             elif self.keybindings.matches("HARD_DROP", event):
                 while self._try_move(0, 1):
                     pass
@@ -1335,45 +1347,33 @@ class Game:
             if not self._try_move(0, 1):
                 self._lock_block()
 
+    def _draw_board_frame(self, flip=True):
+        self.renderer.draw(
+            self.board,
+            self.block,
+            self.score.score,
+            self.score.best_score,
+            self.score.lines_cleared,
+            self.score.difficulty,
+            keybindings=self.keybindings,
+            held_kind=self.pieces.held_kind,
+            can_hold=self.pieces.can_hold,
+            next_kinds=self.pieces.peek_next(),
+            flip=flip,
+        )
+
     def render(self):
         if self.state == self.STATE_MENU:
             self.menu.draw_main_menu(self.score.best_score)
         elif self.state == self.STATE_CONTROLS:
             self.menu.draw_controls()
         elif self.state == self.STATE_PLAYING:
-            self.renderer.draw(
-                self.board,
-                self.block,
-                self.score.score,
-                self.score.best_score,
-                self.score.lines_cleared,
-                self.score.difficulty,
-                keybindings=self.keybindings,
-                flip=True,
-            )
+            self._draw_board_frame(flip=True)
         elif self.state == self.STATE_PAUSED:
-            self.renderer.draw(
-                self.board,
-                self.block,
-                self.score.score,
-                self.score.best_score,
-                self.score.lines_cleared,
-                self.score.difficulty,
-                keybindings=self.keybindings,
-                flip=False,
-            )
+            self._draw_board_frame(flip=False)
             self.menu.draw_pause_menu(self.score.difficulty)
         elif self.state == self.STATE_GAME_OVER:
-            self.renderer.draw(
-                self.board,
-                self.block,
-                self.score.score,
-                self.score.best_score,
-                self.score.lines_cleared,
-                self.score.difficulty,
-                keybindings=self.keybindings,
-                flip=False,
-            )
+            self._draw_board_frame(flip=False)
             self.menu.draw_game_over(
                 self.score.score, self.score.best_score, self.score.lines_cleared
             )
