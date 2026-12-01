@@ -980,12 +980,14 @@ class Game:
         self.clock = pygame.time.Clock()
         self.board = Board()                      # bàn chơi chính
         self.score = ScoreManager()               # quản lý điểm, độ khó và tốc độ rơi
+        self.keybindings = KeyBindings()          # quản lý ánh xạ phím điều khiển tùy chỉnh
         self.renderer = Renderer(self.board)      # bộ vẽ giao diện bàn chơi
-        self.menu = Menu(self.renderer.screen)    # bộ quản lý giao diện các màn hình menu
+        self.menu = Menu(self.renderer.screen, self.keybindings)
         self.block = None                         # khối đang rơi hiện tại
         self.last_drop = pygame.time.get_ticks()  # thời điểm rơi gần nhất (ms)
         self.running = True                       # trạng thái vòng lặp ứng dụng
         self.state = self.STATE_MENU              # khởi đầu tại màn hình Main Menu
+        self.controls_return_state = self.STATE_MENU
         self.menu.set_screen(self.STATE_MENU)
 
     @property
@@ -1035,19 +1037,18 @@ class Game:
     def _handle_playing_event(self, event):
         if event.type != pygame.KEYDOWN:
             return
-        c = event.unicode.lower()
-        if c == 'p' or event.key == pygame.K_ESCAPE:
+        if self.keybindings.matches("PAUSE", event):
             self._change_state(self.STATE_PAUSED)
         elif self.block is not None:
-            if c == 'a' or event.key == pygame.K_LEFT:
+            if self.keybindings.matches("MOVE_LEFT", event):
                 self._try_move(-1, 0)
-            elif c == 'd' or event.key == pygame.K_RIGHT:
+            elif self.keybindings.matches("MOVE_RIGHT", event):
                 self._try_move(1, 0)
-            elif c == 'x' or event.key == pygame.K_DOWN:
+            elif self.keybindings.matches("SOFT_DROP", event):
                 self._try_move(0, 1)
-            elif c == 'w' or event.key == pygame.K_UP:
+            elif self.keybindings.matches("ROTATE", event):
                 self.block.rotate(self.board)
-            elif event.key == pygame.K_SPACE:
+            elif self.keybindings.matches("HARD_DROP", event):
                 while self._try_move(0, 1):
                     pass
                 self._lock_block()
@@ -1056,8 +1057,11 @@ class Game:
         if action in ("START", "RESTART", "PLAY_AGAIN"):
             self.start_new_game()
         elif action == "CONTROLS":
+            self.controls_return_state = self.state
             self._change_state(self.STATE_CONTROLS)
-        elif action in ("BACK", "MAIN_MENU"):
+        elif action == "BACK":
+            self._change_state(self.controls_return_state)
+        elif action == "MAIN_MENU":
             self._change_state(self.STATE_MENU)
         elif action == "RESUME":
             self._change_state(self.STATE_PLAYING)
@@ -1107,6 +1111,7 @@ class Game:
                 self.score.best_score,
                 self.score.lines_cleared,
                 self.score.difficulty,
+                keybindings=self.keybindings,
                 flip=True,
             )
         elif self.state == self.STATE_PAUSED:
@@ -1117,6 +1122,7 @@ class Game:
                 self.score.best_score,
                 self.score.lines_cleared,
                 self.score.difficulty,
+                keybindings=self.keybindings,
                 flip=False,
             )
             self.menu.draw_pause_menu(self.score.difficulty)
@@ -1128,6 +1134,7 @@ class Game:
                 self.score.best_score,
                 self.score.lines_cleared,
                 self.score.difficulty,
+                keybindings=self.keybindings,
                 flip=False,
             )
             self.menu.draw_game_over(
