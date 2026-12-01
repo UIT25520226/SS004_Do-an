@@ -157,6 +157,126 @@ class ScoreManager:
         )
 
 
+class KeyBindings:
+    ACTIONS = [
+        ("MOVE_LEFT", "Move Left"),
+        ("MOVE_RIGHT", "Move Right"),
+        ("ROTATE", "Rotate 90 deg"),
+        ("SOFT_DROP", "Soft Drop"),
+        ("HARD_DROP", "Hard Drop"),
+        ("PAUSE", "Pause Game"),
+    ]
+
+    DEFAULT_KEYS = {
+        "MOVE_LEFT": pygame.K_a,
+        "MOVE_RIGHT": pygame.K_d,
+        "ROTATE": pygame.K_w,
+        "SOFT_DROP": pygame.K_x,
+        "HARD_DROP": pygame.K_SPACE,
+        "PAUSE": pygame.K_p,
+    }
+
+    FALLBACK_KEYS = {
+        "MOVE_LEFT": pygame.K_LEFT,
+        "MOVE_RIGHT": pygame.K_RIGHT,
+        "ROTATE": pygame.K_UP,
+        "SOFT_DROP": pygame.K_DOWN,
+    }
+
+    SPECIAL_NAMES = {
+        pygame.K_SPACE: "SPACE",
+        pygame.K_UP: "UP",
+        pygame.K_DOWN: "DOWN",
+        pygame.K_LEFT: "LEFT",
+        pygame.K_RIGHT: "RIGHT",
+        pygame.K_RETURN: "ENTER",
+        pygame.K_KP_ENTER: "KP-ENTER",
+        pygame.K_TAB: "TAB",
+        pygame.K_BACKSPACE: "BKSP",
+        pygame.K_LSHIFT: "L-SHIFT",
+        pygame.K_RSHIFT: "R-SHIFT",
+        pygame.K_LCTRL: "L-CTRL",
+        pygame.K_RCTRL: "R-CTRL",
+        pygame.K_LALT: "L-ALT",
+        pygame.K_RALT: "R-ALT",
+    }
+
+    def __init__(self):
+        self.bindings = dict(self.DEFAULT_KEYS)
+
+    def reset_defaults(self):
+        # khôi phục toàn bộ phím điều khiển về mặc định ban đầu
+        self.bindings = dict(self.DEFAULT_KEYS)
+
+    def get_key(self, action):
+        return self.bindings[action]
+
+    def get_action_label(self, action):
+        for act_id, label in self.ACTIONS:
+            if act_id == action:
+                return label
+        return action
+
+    def get_secondary_hint(self, action):
+        # trả về tên phím phụ (mũi tên hoặc ESC) nếu phím đó chưa bị gán cho hành động khác
+        if action == "PAUSE":
+            return "ESC"
+        fallback = self.FALLBACK_KEYS.get(action)
+        if fallback is not None and fallback not in self.bindings.values():
+            return self.format_key(fallback)
+        return None
+
+    def set_key(self, action, new_key):
+        # gán phím mới; nếu trùng với hành động khác thì tự động hoán đổi 2 phím
+        if action not in self.bindings or new_key in (pygame.K_ESCAPE, pygame.K_UNKNOWN):
+            return None
+
+        old_key = self.bindings[action]
+        if new_key == old_key:
+            return None
+
+        swapped_action = None
+        for other_action, bound_key in self.bindings.items():
+            if other_action != action and bound_key == new_key:
+                self.bindings[other_action] = old_key
+                swapped_action = other_action
+                break
+
+        self.bindings[action] = new_key
+        return swapped_action
+
+    def matches(self, action, event):
+        if event.type != pygame.KEYDOWN:
+            return False
+
+        if action == "PAUSE" and event.key == pygame.K_ESCAPE:
+            return True
+
+        bound_key = self.bindings.get(action)
+        if bound_key is not None:
+            if event.key == bound_key:
+                return True
+            if pygame.K_a <= bound_key <= pygame.K_z:
+                if event.unicode and event.unicode.lower() == chr(bound_key):
+                    return True
+
+        fallback = self.FALLBACK_KEYS.get(action)
+        if fallback is not None and fallback not in self.bindings.values():
+            if event.key == fallback:
+                return True
+
+        return False
+
+    @classmethod
+    def format_key(cls, key_code):
+        if key_code in cls.SPECIAL_NAMES:
+            return cls.SPECIAL_NAMES[key_code]
+        raw = pygame.key.name(key_code).upper()
+        if raw.startswith("[") and raw.endswith("]"):
+            return f"NUM {raw[1:-1]}"
+        return raw[:10]
+
+
 class Renderer:
 
     CELL_SIZE = 30
@@ -215,6 +335,7 @@ class Renderer:
         best_score=0,
         lines_cleared=0,
         difficulty="NORMAL",
+        keybindings=None,
         flip=True,
     ):
         self.screen.fill((10, 12, 20))
@@ -281,13 +402,21 @@ class Renderer:
         mode_surf = self.text_font.render(difficulty, True, mode_color)
         self.screen.blit(mode_surf, mode_surf.get_rect(center=badge_rect.center))
 
-        # Goi y phim tat nhanh o cuoi sidebar.
+        # Goi y phim tat nhanh o cuoi sidebar theo keybind hien tai.
+        if keybindings is not None:
+            p_key = KeyBindings.format_key(keybindings.get_key("PAUSE"))
+            pause_label = f"{p_key}/ESC" if len(p_key) <= 4 else p_key[:8]
+            drop_label = KeyBindings.format_key(keybindings.get_key("HARD_DROP"))[:8]
+        else:
+            pause_label = "P/ESC"
+            drop_label = "SPACE"
+
         self.screen.blit(
-            self.hint_font.render('P / ESC : Pause', True, (130, 145, 175)),
+            self.hint_font.render(f"{pause_label:<8}: Pause", True, (130, 145, 175)),
             (x, self.board_height - 58),
         )
         self.screen.blit(
-            self.hint_font.render('SPACE   : Drop', True, (130, 145, 175)),
+            self.hint_font.render(f"{drop_label:<8}: Drop", True, (130, 145, 175)),
             (x, self.board_height - 36),
         )
 
