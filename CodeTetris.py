@@ -299,6 +299,8 @@ class Menu:
     MENU_ITEMS = {
         "MAIN": ["START", "DIFFICULTY", "CONTROLS", "QUIT"],
         "CONTROLS": ["BACK"],
+        "PAUSED": ["RESUME", "RESTART", "MAIN_MENU", "QUIT"],
+        "GAME_OVER": ["PLAY_AGAIN", "MAIN_MENU", "QUIT"],
     }
 
     LOGO_COLORS = [
@@ -416,12 +418,22 @@ class Menu:
             self.screen.blit(fg, rect)
             cur_x += fg.get_width() + spacing
 
-    def _draw_buttons(self, button_specs, start_y, btn_width=290, btn_height=48, gap=60):
+    def _draw_buttons(
+        self,
+        button_specs,
+        start_y,
+        btn_width=290,
+        btn_height=48,
+        gap=60,
+        center_x=None,
+    ):
+        if center_x is None:
+            center_x = self.width // 2
         self.button_rects = []
         for idx, (action, label, accent) in enumerate(button_specs):
             is_selected = idx == self.selected_index
             rect = pygame.Rect(
-                (self.width - btn_width) // 2,
+                center_x - btn_width // 2,
                 start_y + idx * gap,
                 btn_width,
                 btn_height,
@@ -515,6 +527,109 @@ class Menu:
         )
         pygame.display.flip()
 
+    def _draw_overlay(self, board_alpha=195, sidebar_alpha=110):
+        board_w = self.width - Renderer.SIDEBAR_WIDTH
+        board_overlay = pygame.Surface((board_w, self.height), pygame.SRCALPHA)
+        board_overlay.fill((8, 10, 18, board_alpha))
+        self.screen.blit(board_overlay, (0, 0))
+
+        side_overlay = pygame.Surface(
+            (Renderer.SIDEBAR_WIDTH, self.height), pygame.SRCALPHA
+        )
+        side_overlay.fill((8, 10, 18, sidebar_alpha))
+        self.screen.blit(side_overlay, (board_w, 0))
+
+    def draw_pause_menu(self, difficulty="NORMAL"):
+        self._draw_overlay(board_alpha=190, sidebar_alpha=105)
+        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+
+        card = pygame.Rect(center_x - 168, 92, 336, 416)
+        pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
+        pygame.draw.rect(self.screen, (82, 102, 148), card, 2, border_radius=12)
+
+        title = self.header_font.render("PAUSED", True, (255, 225, 105))
+        self.screen.blit(title, title.get_rect(center=(center_x, 136)))
+
+        mode_color = Renderer.DIFFICULTY_COLORS.get(difficulty, (155, 170, 197))
+        subtitle = self.body_font.render(f"MODE: {difficulty}", True, mode_color)
+        self.screen.blit(subtitle, subtitle.get_rect(center=(center_x, 172)))
+
+        specs = [
+            ("RESUME", "RESUME", (80, 225, 130)),
+            ("RESTART", "RESTART", (255, 225, 105)),
+            ("MAIN_MENU", "MAIN MENU", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(
+            specs,
+            start_y=208,
+            btn_width=246,
+            btn_height=46,
+            gap=58,
+            center_x=center_x,
+        )
+
+        hint = self.hint_font.render(
+            "Press P or ESC to resume", True, (130, 145, 175)
+        )
+        self.screen.blit(hint, hint.get_rect(center=(center_x, 474)))
+        pygame.display.flip()
+
+    def draw_game_over(self, score, best_score, lines_cleared):
+        self._draw_overlay(board_alpha=205, sidebar_alpha=115)
+        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+
+        card = pygame.Rect(center_x - 172, 72, 344, 456)
+        pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
+        pygame.draw.rect(self.screen, (220, 80, 80), card, 2, border_radius=12)
+
+        title = self.header_font.render("GAME OVER", True, (255, 95, 95))
+        self.screen.blit(title, title.get_rect(center=(center_x, 114)))
+
+        is_new_best = score > 0 and score >= best_score
+        banner_text = "* NEW HIGH SCORE! *" if is_new_best else "Board topped out"
+        banner_color = (255, 225, 105) if is_new_best else (150, 165, 195)
+        banner = self.body_font.render(banner_text, True, banner_color)
+        self.screen.blit(banner, banner.get_rect(center=(center_x, 150)))
+
+        stats_rect = pygame.Rect(center_x - 138, 174, 276, 104)
+        pygame.draw.rect(self.screen, (13, 17, 28), stats_rect, border_radius=8)
+        pygame.draw.rect(self.screen, (48, 60, 90), stats_rect, 1, border_radius=8)
+
+        rows = [
+            ("SCORE", str(score), (255, 225, 105)),
+            ("BEST", str(max(score, best_score)), (120, 230, 255)),
+            ("LINES", str(lines_cleared), (240, 242, 250)),
+        ]
+        for idx, (lbl, val, val_color) in enumerate(rows):
+            ry = stats_rect.top + 14 + idx * 29
+            lbl_surf = self.body_font.render(lbl, True, (155, 170, 197))
+            val_surf = self.body_font.render(val, True, val_color)
+            self.screen.blit(lbl_surf, (stats_rect.left + 20, ry))
+            self.screen.blit(
+                val_surf, (stats_rect.right - 20 - val_surf.get_width(), ry)
+            )
+
+        specs = [
+            ("PLAY_AGAIN", "PLAY AGAIN", (80, 225, 130)),
+            ("MAIN_MENU", "MAIN MENU", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(
+            specs,
+            start_y=300,
+            btn_width=246,
+            btn_height=46,
+            gap=58,
+            center_x=center_x,
+        )
+
+        hint = self.hint_font.render(
+            "Enter/Click: Confirm | ESC: Menu", True, (130, 145, 175)
+        )
+        self.screen.blit(hint, hint.get_rect(center=(center_x, 498)))
+        pygame.display.flip()
+
     def handle_event(self, event, menu_type):
         items = self.MENU_ITEMS.get(menu_type, [])
         if not items:
@@ -537,6 +652,18 @@ class Menu:
 
         elif event.type == pygame.KEYDOWN:
             c = event.unicode.lower()
+            if menu_type == "PAUSED" and (event.key == pygame.K_ESCAPE or c == 'p'):
+                return "RESUME"
+            if menu_type == "GAME_OVER" and event.key == pygame.K_ESCAPE:
+                return "MAIN_MENU"
+            if menu_type == "CONTROLS" and event.key in (
+                pygame.K_ESCAPE,
+                pygame.K_BACKSPACE,
+            ):
+                return "BACK"
+            if menu_type == "MAIN" and (event.key == pygame.K_ESCAPE or c == 'q'):
+                return "QUIT"
+
             if event.key == pygame.K_UP or c == 'w':
                 self.selected_index = (self.selected_index - 1) % len(items)
             elif event.key == pygame.K_DOWN or c in ('s', 'x'):
@@ -556,13 +683,6 @@ class Menu:
                 if action == "DIFFICULTY":
                     self.cycle_difficulty(1)
                 return action
-            elif menu_type == "CONTROLS" and event.key in (
-                pygame.K_ESCAPE,
-                pygame.K_BACKSPACE,
-            ):
-                return "BACK"
-            elif menu_type == "MAIN" and (event.key == pygame.K_ESCAPE or c == 'q'):
-                return "QUIT"
 
         return None
 
