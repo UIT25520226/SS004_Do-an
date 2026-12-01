@@ -98,19 +98,63 @@ class ScoreManager:
     MIN_DROP_INTERVAL = 80
     SPEEDUP_PER_LINE = 35
 
-    def __init__(self):             # score = 0, drop_interval = 500
+    DIFFICULTIES = {
+        "EASY": {
+            "drop_interval": 700,
+            "min_interval": 120,
+            "speedup": 25,
+            "multiplier": 1.0,
+        },
+        "NORMAL": {
+            "drop_interval": DEFAULT_DROP_INTERVAL,
+            "min_interval": MIN_DROP_INTERVAL,
+            "speedup": SPEEDUP_PER_LINE,
+            "multiplier": 1.0,
+        },
+        "HARD": {
+            "drop_interval": 300,
+            "min_interval": 60,
+            "speedup": 45,
+            "multiplier": 1.5,
+        },
+    }
+    DIFFICULTY_ORDER = ["EASY", "NORMAL", "HARD"]
+
+    def __init__(self, difficulty="NORMAL"):
+        self.best_score = 0
+        self.difficulty = "NORMAL"
         self.score = 0
+        self.lines_cleared = 0
         self.drop_interval = self.DEFAULT_DROP_INTERVAL
+        self.min_drop_interval = self.MIN_DROP_INTERVAL
+        self.speedup_per_line = self.SPEEDUP_PER_LINE
+        self.score_multiplier = 1.0
+        self.reset(difficulty)
+
+    def reset(self, difficulty=None):
+        # đặt lại điểm và tốc độ rơi cho ván mới nhưng giữ nguyên best_score
+        if difficulty in self.DIFFICULTIES:
+            self.difficulty = difficulty
+        config = self.DIFFICULTIES[self.difficulty]
+        self.score = 0
+        self.lines_cleared = 0
+        self.drop_interval = config["drop_interval"]
+        self.min_drop_interval = config["min_interval"]
+        self.speedup_per_line = config["speedup"]
+        self.score_multiplier = config["multiplier"]
 
     def add_lines(self, lines):   # cộng điểm + tăng tốc
         if lines <= 0:
             return
-        self.score += self.LINE_SCORES.get(lines, 0)
+        gained = int(self.LINE_SCORES.get(lines, 0) * self.score_multiplier)
+        self.score += gained
+        self.lines_cleared += lines
+        if self.score > self.best_score:
+            self.best_score = self.score
         self.drop_interval = max(
-            self.MIN_DROP_INTERVAL,
-            self.drop_interval - self.SPEEDUP_PER_LINE * lines
+            self.min_drop_interval,
+            self.drop_interval - self.speedup_per_line * lines
         )
-    
 
 
 class Renderer:
@@ -129,6 +173,12 @@ class Renderer:
         'L': (240, 160, 0),
     }
 
+    DIFFICULTY_COLORS = {
+        "EASY": (80, 225, 130),
+        "NORMAL": (70, 210, 255),
+        "HARD": (255, 100, 100),
+    }
+
     def __init__(self, board):
         # Renderer chi ve; Board va Block quan ly trang thai game.
         self.board_width = board.w * self.CELL_SIZE
@@ -138,7 +188,9 @@ class Renderer:
         )
         pygame.display.set_caption('Tetris OOP')
         self.title_font = pygame.font.SysFont('consolas', 26, bold=True)
-        self.text_font = pygame.font.SysFont('consolas', 20, bold=True)
+        self.text_font = pygame.font.SysFont('consolas', 16, bold=True)
+        self.value_font = pygame.font.SysFont('consolas', 22, bold=True)
+        self.hint_font = pygame.font.SysFont('consolas', 13)
 
     def _draw_cell(self, row, col, kind):
         if kind == ' ':
@@ -155,7 +207,16 @@ class Renderer:
             light = tuple(min(255, value + 70) for value in color)
             pygame.draw.rect(self.screen, light, rect.inflate(-6, -6), 2, border_radius=2)
 
-    def draw(self, board, block, score):
+    def draw(
+        self,
+        board,
+        block,
+        score,
+        best_score=0,
+        lines_cleared=0,
+        difficulty="NORMAL",
+        flip=True,
+    ):
         self.screen.fill((10, 12, 20))
 
         # Ve cac o da co dinh va tuong.
@@ -169,89 +230,584 @@ class Renderer:
                 if 0 <= row < board.h and 0 <= col < board.w:
                     self._draw_cell(row, col, kind)
 
-        # Khu vuc diem nam ben phai ban choi.
+        # Khu vuc thong tin nam ben phai ban choi.
         sidebar = pygame.Rect(
             self.board_width, 0, self.SIDEBAR_WIDTH, self.board_height
         )
         pygame.draw.rect(self.screen, (24, 29, 43), sidebar)
-        x = self.board_width + 20
+        x = self.board_width + 18
+
         self.screen.blit(
-            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 35)
+            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 28)
+        )
+        pygame.draw.line(
+            self.screen,
+            (48, 58, 84),
+            (x, 68),
+            (self.board_width + self.SIDEBAR_WIDTH - 18, 68),
+            2,
+        )
+
+        self.screen.blit(
+            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 86)
         )
         self.screen.blit(
-            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 110)
+            self.title_font.render(str(score), True, (255, 225, 105)), (x, 110)
+        )
+
+        self.screen.blit(
+            self.text_font.render('BEST', True, (155, 170, 197)), (x, 162)
         )
         self.screen.blit(
-            self.title_font.render(str(score), True, (255, 225, 105)), (x, 145)
+            self.value_font.render(str(max(score, best_score)), True, (120, 230, 255)),
+            (x, 184),
+        )
+
+        self.screen.blit(
+            self.text_font.render('LINES', True, (155, 170, 197)), (x, 234)
+        )
+        self.screen.blit(
+            self.value_font.render(str(lines_cleared), True, (240, 242, 250)),
+            (x, 256),
+        )
+
+        self.screen.blit(
+            self.text_font.render('MODE', True, (155, 170, 197)), (x, 308)
+        )
+        mode_color = self.DIFFICULTY_COLORS.get(difficulty, (240, 242, 250))
+        badge_rect = pygame.Rect(x, 332, self.SIDEBAR_WIDTH - 36, 30)
+        pygame.draw.rect(self.screen, (15, 19, 30), badge_rect, border_radius=6)
+        pygame.draw.rect(self.screen, mode_color, badge_rect, 1, border_radius=6)
+        mode_surf = self.text_font.render(difficulty, True, mode_color)
+        self.screen.blit(mode_surf, mode_surf.get_rect(center=badge_rect.center))
+
+        # Goi y phim tat nhanh o cuoi sidebar.
+        self.screen.blit(
+            self.hint_font.render('P / ESC : Pause', True, (130, 145, 175)),
+            (x, self.board_height - 58),
+        )
+        self.screen.blit(
+            self.hint_font.render('SPACE   : Drop', True, (130, 145, 175)),
+            (x, self.board_height - 36),
+        )
+
+        if flip:
+            pygame.display.flip()
+
+
+class Menu:
+    MENU_ITEMS = {
+        "MAIN": ["START", "DIFFICULTY", "CONTROLS", "QUIT"],
+        "CONTROLS": ["BACK"],
+        "PAUSED": ["RESUME", "RESTART", "MAIN_MENU", "QUIT"],
+        "GAME_OVER": ["PLAY_AGAIN", "MAIN_MENU", "QUIT"],
+    }
+
+    LOGO_COLORS = [
+        (240, 65, 65),    # T
+        (240, 160, 0),    # E
+        (240, 230, 40),   # T
+        (50, 225, 90),    # R
+        (0, 230, 240),    # I
+        (185, 80, 255),   # S
+    ]
+
+    CONTROL_ROWS = [
+        ("A / Left", "Move block left"),
+        ("D / Right", "Move block right"),
+        ("W / Up", "Rotate clockwise 90 deg"),
+        ("X / Down", "Soft drop (1 cell)"),
+        ("SPACE", "Hard drop to bottom"),
+        ("P / ESC", "Pause / Resume game"),
+    ]
+
+    def __init__(self, screen):
+        self.screen = screen
+        self.width, self.height = screen.get_size()
+        self.logo_font = pygame.font.SysFont('consolas', 54, bold=True)
+        self.header_font = pygame.font.SysFont('consolas', 32, bold=True)
+        self.button_font = pygame.font.SysFont('consolas', 19, bold=True)
+        self.body_font = pygame.font.SysFont('consolas', 16, bold=True)
+        self.hint_font = pygame.font.SysFont('consolas', 14)
+
+        self.selected_index = 0
+        self.difficulty_index = ScoreManager.DIFFICULTY_ORDER.index("NORMAL")
+        self.button_rects = []
+        self.bg_pieces = [self._create_bg_piece(random_y=True) for _ in range(9)]
+
+    @property
+    def selected_difficulty(self):
+        return ScoreManager.DIFFICULTY_ORDER[self.difficulty_index]
+
+    def set_screen(self, menu_type):
+        # đặt lại vị trí nút chọn về đầu mỗi khi chuyển màn hình menu
+        self.selected_index = 0
+        self.button_rects = []
+
+    def cycle_difficulty(self, step=1):
+        count = len(ScoreManager.DIFFICULTY_ORDER)
+        self.difficulty_index = (self.difficulty_index + step) % count
+        return self.selected_difficulty
+
+    def _create_bg_piece(self, random_y=False):
+        kind = random.choice(list(SHAPES.keys()))
+        start_y = (
+            random.uniform(-self.height, self.height)
+            if random_y
+            else random.uniform(-130, -40)
+        )
+        return {
+            "kind": kind,
+            "shape": SHAPES[kind],
+            "x": random.uniform(15, self.width - 105),
+            "y": start_y,
+            "speed": random.uniform(0.5, 1.35),
+            "cell": random.choice([18, 22, 26]),
+        }
+
+    def update_background(self):
+        # cập nhật vị trí các khối rơi trang trí phía sau menu chính
+        for idx, piece in enumerate(self.bg_pieces):
+            piece["y"] += piece["speed"]
+            if piece["y"] > self.height + 20:
+                self.bg_pieces[idx] = self._create_bg_piece(random_y=False)
+
+    def _draw_background(self):
+        self.screen.fill((10, 12, 20))
+
+        # Lưới nền chìm đồng bộ với bàn chơi Tetris
+        grid_color = (16, 20, 32)
+        for gx in range(0, self.width, 30):
+            pygame.draw.line(self.screen, grid_color, (gx, 0), (gx, self.height))
+        for gy in range(0, self.height, 30):
+            pygame.draw.line(self.screen, grid_color, (0, gy), (self.width, gy))
+
+        # Các khối Tetromino rơi chậm làm nền mờ
+        for piece in self.bg_pieces:
+            base = Renderer.COLORS[piece["kind"]]
+            fill = tuple(max(16, v // 5) for v in base)
+            border = tuple(max(26, v // 3) for v in base)
+            cell = piece["cell"]
+            for i in range(4):
+                for j in range(4):
+                    if piece["shape"][i][j] != ' ':
+                        rect = pygame.Rect(
+                            int(piece["x"] + j * cell),
+                            int(piece["y"] + i * cell),
+                            cell - 2,
+                            cell - 2,
+                        )
+                        pygame.draw.rect(self.screen, fill, rect, border_radius=3)
+                        pygame.draw.rect(self.screen, border, rect, 1, border_radius=3)
+
+    def _draw_logo(self, center_y):
+        letters = "TETRIS"
+        spacing = 8
+        surfaces = [
+            (
+                self.logo_font.render(ch, True, self.LOGO_COLORS[idx]),
+                self.logo_font.render(ch, True, (5, 7, 14)),
+            )
+            for idx, ch in enumerate(letters)
+        ]
+        total_w = sum(s[0].get_width() for s in surfaces) + spacing * (len(letters) - 1)
+        cur_x = (self.width - total_w) // 2
+        for fg, shadow in surfaces:
+            rect = fg.get_rect(midtop=(cur_x + fg.get_width() // 2, center_y))
+            self.screen.blit(shadow, rect.move(3, 4))
+            self.screen.blit(fg, rect)
+            cur_x += fg.get_width() + spacing
+
+    def _draw_buttons(
+        self,
+        button_specs,
+        start_y,
+        btn_width=290,
+        btn_height=48,
+        gap=60,
+        center_x=None,
+    ):
+        if center_x is None:
+            center_x = self.width // 2
+        self.button_rects = []
+        for idx, (action, label, accent) in enumerate(button_specs):
+            is_selected = idx == self.selected_index
+            rect = pygame.Rect(
+                center_x - btn_width // 2,
+                start_y + idx * gap,
+                btn_width,
+                btn_height,
+            )
+            bg_color = (34, 43, 66) if is_selected else (22, 27, 42)
+            border_color = accent if is_selected else (54, 66, 96)
+            text_color = accent if is_selected else (225, 230, 245)
+
+            pygame.draw.rect(self.screen, bg_color, rect, border_radius=8)
+            pygame.draw.rect(
+                self.screen, border_color, rect, 2 if is_selected else 1, border_radius=8
+            )
+
+            if is_selected:
+                bar = pygame.Rect(rect.left + 6, rect.top + 10, 4, rect.height - 20)
+                pygame.draw.rect(self.screen, accent, bar, border_radius=2)
+
+            text_surf = self.button_font.render(label, True, text_color)
+            self.screen.blit(text_surf, text_surf.get_rect(center=rect.center))
+            self.button_rects.append((rect, action))
+
+    def draw_main_menu(self, best_score=0):
+        self._draw_background()
+        self._draw_logo(62)
+
+        subtitle = self.body_font.render(
+            "OOP ARCADE EDITION", True, (150, 168, 200)
+        )
+        self.screen.blit(
+            subtitle, subtitle.get_rect(center=(self.width // 2, 136))
+        )
+
+        best_badge = pygame.Rect((self.width - 220) // 2, 158, 220, 32)
+        pygame.draw.rect(self.screen, (18, 23, 36), best_badge, border_radius=16)
+        pygame.draw.rect(self.screen, (70, 86, 122), best_badge, 1, border_radius=16)
+        best_text = self.body_font.render(
+            f"BEST SCORE: {best_score}", True, (255, 225, 105)
+        )
+        self.screen.blit(best_text, best_text.get_rect(center=best_badge.center))
+
+        diff = self.selected_difficulty
+        diff_color = Renderer.DIFFICULTY_COLORS.get(diff, (70, 210, 255))
+        specs = [
+            ("START", "START GAME", (255, 225, 105)),
+            ("DIFFICULTY", f"MODE: < {diff} >", diff_color),
+            ("CONTROLS", "CONTROLS", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(specs, start_y=214, btn_width=300, btn_height=50, gap=64)
+
+        hint = self.hint_font.render(
+            "Up/Down or Mouse: Navigate  |  Enter/Click: Select",
+            True,
+            (125, 140, 170),
+        )
+        self.screen.blit(hint, hint.get_rect(center=(self.width // 2, 560)))
+        pygame.display.flip()
+
+    def draw_controls(self):
+        self._draw_background()
+
+        card = pygame.Rect(65, 46, self.width - 130, 430)
+        pygame.draw.rect(self.screen, (20, 25, 39), card, border_radius=12)
+        pygame.draw.rect(self.screen, (68, 84, 122), card, 2, border_radius=12)
+
+        title = self.header_font.render("HOW TO PLAY", True, (255, 225, 105))
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, 86)))
+        pygame.draw.line(
+            self.screen, (48, 60, 90), (card.left + 30, 116), (card.right - 30, 116), 1
+        )
+
+        row_y = 144
+        for key_label, desc in self.CONTROL_ROWS:
+            key_rect = pygame.Rect(card.left + 34, row_y - 6, 138, 32)
+            pygame.draw.rect(self.screen, (13, 17, 28), key_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (82, 102, 148), key_rect, 1, border_radius=6)
+
+            key_surf = self.body_font.render(key_label, True, (120, 225, 255))
+            self.screen.blit(key_surf, key_surf.get_rect(center=key_rect.center))
+
+            desc_surf = self.body_font.render(desc, True, (225, 232, 245))
+            self.screen.blit(desc_surf, (key_rect.right + 22, row_y + 1))
+            row_y += 50
+
+        self._draw_buttons(
+            [("BACK", "BACK TO MENU", (255, 225, 105))],
+            start_y=502,
+            btn_width=240,
+            btn_height=48,
+            gap=56,
         )
         pygame.display.flip()
+
+    def _draw_overlay(self, board_alpha=195, sidebar_alpha=110):
+        board_w = self.width - Renderer.SIDEBAR_WIDTH
+        board_overlay = pygame.Surface((board_w, self.height), pygame.SRCALPHA)
+        board_overlay.fill((8, 10, 18, board_alpha))
+        self.screen.blit(board_overlay, (0, 0))
+
+        side_overlay = pygame.Surface(
+            (Renderer.SIDEBAR_WIDTH, self.height), pygame.SRCALPHA
+        )
+        side_overlay.fill((8, 10, 18, sidebar_alpha))
+        self.screen.blit(side_overlay, (board_w, 0))
+
+    def draw_pause_menu(self, difficulty="NORMAL"):
+        self._draw_overlay(board_alpha=190, sidebar_alpha=105)
+        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+
+        card = pygame.Rect(center_x - 168, 92, 336, 416)
+        pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
+        pygame.draw.rect(self.screen, (82, 102, 148), card, 2, border_radius=12)
+
+        title = self.header_font.render("PAUSED", True, (255, 225, 105))
+        self.screen.blit(title, title.get_rect(center=(center_x, 136)))
+
+        mode_color = Renderer.DIFFICULTY_COLORS.get(difficulty, (155, 170, 197))
+        subtitle = self.body_font.render(f"MODE: {difficulty}", True, mode_color)
+        self.screen.blit(subtitle, subtitle.get_rect(center=(center_x, 172)))
+
+        specs = [
+            ("RESUME", "RESUME", (80, 225, 130)),
+            ("RESTART", "RESTART", (255, 225, 105)),
+            ("MAIN_MENU", "MAIN MENU", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(
+            specs,
+            start_y=208,
+            btn_width=246,
+            btn_height=46,
+            gap=58,
+            center_x=center_x,
+        )
+
+        hint = self.hint_font.render(
+            "Press P or ESC to resume", True, (130, 145, 175)
+        )
+        self.screen.blit(hint, hint.get_rect(center=(center_x, 474)))
+        pygame.display.flip()
+
+    def draw_game_over(self, score, best_score, lines_cleared):
+        self._draw_overlay(board_alpha=205, sidebar_alpha=115)
+        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+
+        card = pygame.Rect(center_x - 172, 72, 344, 456)
+        pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
+        pygame.draw.rect(self.screen, (220, 80, 80), card, 2, border_radius=12)
+
+        title = self.header_font.render("GAME OVER", True, (255, 95, 95))
+        self.screen.blit(title, title.get_rect(center=(center_x, 114)))
+
+        is_new_best = score > 0 and score >= best_score
+        banner_text = "* NEW HIGH SCORE! *" if is_new_best else "Board topped out"
+        banner_color = (255, 225, 105) if is_new_best else (150, 165, 195)
+        banner = self.body_font.render(banner_text, True, banner_color)
+        self.screen.blit(banner, banner.get_rect(center=(center_x, 150)))
+
+        stats_rect = pygame.Rect(center_x - 138, 174, 276, 104)
+        pygame.draw.rect(self.screen, (13, 17, 28), stats_rect, border_radius=8)
+        pygame.draw.rect(self.screen, (48, 60, 90), stats_rect, 1, border_radius=8)
+
+        rows = [
+            ("SCORE", str(score), (255, 225, 105)),
+            ("BEST", str(max(score, best_score)), (120, 230, 255)),
+            ("LINES", str(lines_cleared), (240, 242, 250)),
+        ]
+        for idx, (lbl, val, val_color) in enumerate(rows):
+            ry = stats_rect.top + 14 + idx * 29
+            lbl_surf = self.body_font.render(lbl, True, (155, 170, 197))
+            val_surf = self.body_font.render(val, True, val_color)
+            self.screen.blit(lbl_surf, (stats_rect.left + 20, ry))
+            self.screen.blit(
+                val_surf, (stats_rect.right - 20 - val_surf.get_width(), ry)
+            )
+
+        specs = [
+            ("PLAY_AGAIN", "PLAY AGAIN", (80, 225, 130)),
+            ("MAIN_MENU", "MAIN MENU", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(
+            specs,
+            start_y=300,
+            btn_width=246,
+            btn_height=46,
+            gap=58,
+            center_x=center_x,
+        )
+
+        hint = self.hint_font.render(
+            "Enter/Click: Confirm | ESC: Menu", True, (130, 145, 175)
+        )
+        self.screen.blit(hint, hint.get_rect(center=(center_x, 498)))
+        pygame.display.flip()
+
+    def handle_event(self, event, menu_type):
+        items = self.MENU_ITEMS.get(menu_type, [])
+        if not items:
+            return None
+
+        if event.type == pygame.MOUSEMOTION:
+            for idx, (rect, _) in enumerate(self.button_rects):
+                if rect.collidepoint(event.pos):
+                    self.selected_index = idx
+                    break
+
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for idx, (rect, action) in enumerate(self.button_rects):
+                if rect.collidepoint(event.pos):
+                    self.selected_index = idx
+                    if action == "DIFFICULTY":
+                        step = -1 if event.pos[0] < rect.left + rect.width // 3 else 1
+                        self.cycle_difficulty(step)
+                    return action
+
+        elif event.type == pygame.KEYDOWN:
+            c = event.unicode.lower()
+            if menu_type == "PAUSED" and (event.key == pygame.K_ESCAPE or c == 'p'):
+                return "RESUME"
+            if menu_type == "GAME_OVER" and event.key == pygame.K_ESCAPE:
+                return "MAIN_MENU"
+            if menu_type == "CONTROLS" and event.key in (
+                pygame.K_ESCAPE,
+                pygame.K_BACKSPACE,
+            ):
+                return "BACK"
+            if menu_type == "MAIN" and (event.key == pygame.K_ESCAPE or c == 'q'):
+                return "QUIT"
+
+            if event.key == pygame.K_UP or c == 'w':
+                self.selected_index = (self.selected_index - 1) % len(items)
+            elif event.key == pygame.K_DOWN or c in ('s', 'x'):
+                self.selected_index = (self.selected_index + 1) % len(items)
+            elif items[self.selected_index] == "DIFFICULTY" and (
+                event.key == pygame.K_LEFT or c == 'a'
+            ):
+                self.cycle_difficulty(-1)
+                return "DIFFICULTY"
+            elif items[self.selected_index] == "DIFFICULTY" and (
+                event.key == pygame.K_RIGHT or c == 'd'
+            ):
+                self.cycle_difficulty(1)
+                return "DIFFICULTY"
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                action = items[self.selected_index]
+                if action == "DIFFICULTY":
+                    self.cycle_difficulty(1)
+                return action
+
+        return None
 
 
 class Game:
     FPS = 60
 
+    STATE_MENU = "MAIN"
+    STATE_CONTROLS = "CONTROLS"
+    STATE_PLAYING = "PLAYING"
+    STATE_PAUSED = "PAUSED"
+    STATE_GAME_OVER = "GAME_OVER"
+
     def __init__(self):
         pygame.init()
         self.clock = pygame.time.Clock()
         self.board = Board()                      # bàn chơi chính
-        self.score = ScoreManager()               # quản lý điểm và tốc độ rơi
-        self.renderer = Renderer(self.board)      # bộ vẽ giao diện
-        self.block = self._new_block()            # khối đang rơi hiện tại
+        self.score = ScoreManager()               # quản lý điểm, độ khó và tốc độ rơi
+        self.renderer = Renderer(self.board)      # bộ vẽ giao diện bàn chơi
+        self.menu = Menu(self.renderer.screen)    # bộ quản lý giao diện các màn hình menu
+        self.block = None                         # khối đang rơi hiện tại
         self.last_drop = pygame.time.get_ticks()  # thời điểm rơi gần nhất (ms)
-        self.running = True                       # trạng thái vòng lặp game
-        self.paused = False                       # trạng thái tạm dừng game
+        self.running = True                       # trạng thái vòng lặp ứng dụng
+        self.state = self.STATE_MENU              # khởi đầu tại màn hình Main Menu
+        self.menu.set_screen(self.STATE_MENU)
+
+    @property
+    def paused(self):
+        return self.state == self.STATE_PAUSED
 
     def _new_block(self):
         # tạo ngẫu nhiên 1 trong 7 loại khối Tetris từ SHAPES
         return Block(random.choice(list(SHAPES.keys())))
 
+    def _change_state(self, new_state):
+        # chuyển trạng thái màn hình và làm mới bộ đếm thời gian khi quay lại chơi
+        self.state = new_state
+        if new_state in Menu.MENU_ITEMS:
+            self.menu.set_screen(new_state)
+        if new_state == self.STATE_PLAYING:
+            self.last_drop = pygame.time.get_ticks()
+
+    def start_new_game(self):
+        # khởi tạo lại bàn chơi, điểm số theo độ khó đã chọn và bắt đầu ván mới
+        self.board = Board()
+        self.score.reset(self.menu.selected_difficulty)
+        self.block = self._new_block()
+        self._change_state(self.STATE_PLAYING)
+
     def _try_move(self, dx, dy):
         # dịch khối theo (dx, dy) nếu không va chạm, trả về True nếu dịch được
-        if self.board.can_place(self.block, dx=dx, dy=dy):
+        if self.block is not None and self.board.can_place(self.block, dx=dx, dy=dy):
             self.block.x += dx
             self.block.y += dy
             return True
         return False
 
     def _lock_block(self):
-        # cố định khối chạm đáy vào bảng, xóa dòng đầy và sinh khối mới
+        # cố định khối chạm đáy vào bảng, xóa dòng đầy và kiểm tra Game Over
         self.board.place(self.block)
         removed = self.board.clear_lines()
         self.score.add_lines(removed)
-        self.block = self._new_block()
+        next_block = self._new_block()
         self.last_drop = pygame.time.get_ticks()
-        if not self.board.can_place(self.block):
+        if self.board.can_place(next_block):
+            self.block = next_block
+        else:
+            self.block = None
+            self._change_state(self.STATE_GAME_OVER)
+
+    def _handle_playing_event(self, event):
+        if event.type != pygame.KEYDOWN:
+            return
+        c = event.unicode.lower()
+        if c == 'p' or event.key == pygame.K_ESCAPE:
+            self._change_state(self.STATE_PAUSED)
+        elif self.block is not None:
+            if c == 'a' or event.key == pygame.K_LEFT:
+                self._try_move(-1, 0)
+            elif c == 'd' or event.key == pygame.K_RIGHT:
+                self._try_move(1, 0)
+            elif c == 'x' or event.key == pygame.K_DOWN:
+                self._try_move(0, 1)
+            elif c == 'w' or event.key == pygame.K_UP:
+                self.block.rotate(self.board)
+            elif event.key == pygame.K_SPACE:
+                while self._try_move(0, 1):
+                    pass
+                self._lock_block()
+
+    def _handle_menu_action(self, action):
+        if action in ("START", "RESTART", "PLAY_AGAIN"):
+            self.start_new_game()
+        elif action == "CONTROLS":
+            self._change_state(self.STATE_CONTROLS)
+        elif action in ("BACK", "MAIN_MENU"):
+            self._change_state(self.STATE_MENU)
+        elif action == "RESUME":
+            self._change_state(self.STATE_PLAYING)
+        elif action == "QUIT":
             self.running = False
 
     def handle_input(self):
-        # lắng nghe sự kiện bàn phím (A/D/X/W, phím mũi tên, Space, P) và đóng cửa sổ
+        # điều phối sự kiện bàn phím, chuột và đóng cửa sổ theo trạng thái hiện tại
+        state_at_frame_start = self.state
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
-            elif event.type == pygame.KEYDOWN:
-                c = event.unicode.lower()
-                if c == 'q' or event.key == pygame.K_ESCAPE:
-                    self.running = False
-                elif c == 'p':
-                    self.paused = not self.paused
-                    self.last_drop = pygame.time.get_ticks()
-                elif not self.paused:
-                    if c == 'a' or event.key == pygame.K_LEFT:
-                        self._try_move(-1, 0)
-                    elif c == 'd' or event.key == pygame.K_RIGHT:
-                        self._try_move(1, 0)
-                    elif c == 'x' or event.key == pygame.K_DOWN:
-                        self._try_move(0, 1)
-                    elif c == 'w' or event.key == pygame.K_UP:
-                        self.block.rotate(self.board)
-                    elif event.key == pygame.K_SPACE:
-                        while self._try_move(0, 1):
-                            pass
-                        self._lock_block()
+                continue
+            # tránh sự kiện thừa trong cùng 1 frame kích hoạt nhầm nút ở màn hình mới
+            if self.state != state_at_frame_start:
+                continue
+
+            if self.state == self.STATE_PLAYING:
+                self._handle_playing_event(event)
+            else:
+                action = self.menu.handle_event(event, self.state)
+                self._handle_menu_action(action)
 
     def update(self):
-        # tự động cho khối rơi theo chu kỳ drop_interval khi không tạm dừng
-        if self.paused:
+        # cập nhật hiệu ứng nền menu hoặc cho khối rơi tự động khi đang chơi
+        if self.state in (self.STATE_MENU, self.STATE_CONTROLS):
+            self.menu.update_background()
+            return
+        if self.state != self.STATE_PLAYING:
             return
         now = pygame.time.get_ticks()
         if now - self.last_drop >= self.score.drop_interval:
@@ -259,13 +815,53 @@ class Game:
             if not self._try_move(0, 1):
                 self._lock_block()
 
+    def render(self):
+        if self.state == self.STATE_MENU:
+            self.menu.draw_main_menu(self.score.best_score)
+        elif self.state == self.STATE_CONTROLS:
+            self.menu.draw_controls()
+        elif self.state == self.STATE_PLAYING:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=True,
+            )
+        elif self.state == self.STATE_PAUSED:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=False,
+            )
+            self.menu.draw_pause_menu(self.score.difficulty)
+        elif self.state == self.STATE_GAME_OVER:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=False,
+            )
+            self.menu.draw_game_over(
+                self.score.score, self.score.best_score, self.score.lines_cleared
+            )
+
     def run(self):
         # vòng lặp chính của trò chơi, đảm bảo đóng cửa sổ pygame an toàn khi kết thúc
         try:
             while self.running:
                 self.handle_input()
                 self.update()
-                self.renderer.draw(self.board, self.block, self.score.score)
+                self.render()
                 self.clock.tick(self.FPS)
         finally:
             pygame.quit()
