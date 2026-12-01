@@ -690,68 +690,124 @@ class Menu:
 class Game:
     FPS = 60
 
+    STATE_MENU = "MAIN"
+    STATE_CONTROLS = "CONTROLS"
+    STATE_PLAYING = "PLAYING"
+    STATE_PAUSED = "PAUSED"
+    STATE_GAME_OVER = "GAME_OVER"
+
     def __init__(self):
         pygame.init()
         self.clock = pygame.time.Clock()
         self.board = Board()                      # bàn chơi chính
-        self.score = ScoreManager()               # quản lý điểm và tốc độ rơi
-        self.renderer = Renderer(self.board)      # bộ vẽ giao diện
-        self.block = self._new_block()            # khối đang rơi hiện tại
+        self.score = ScoreManager()               # quản lý điểm, độ khó và tốc độ rơi
+        self.renderer = Renderer(self.board)      # bộ vẽ giao diện bàn chơi
+        self.menu = Menu(self.renderer.screen)    # bộ quản lý giao diện các màn hình menu
+        self.block = None                         # khối đang rơi hiện tại
         self.last_drop = pygame.time.get_ticks()  # thời điểm rơi gần nhất (ms)
-        self.running = True                       # trạng thái vòng lặp game
-        self.paused = False                       # trạng thái tạm dừng game
+        self.running = True                       # trạng thái vòng lặp ứng dụng
+        self.state = self.STATE_MENU              # khởi đầu tại màn hình Main Menu
+        self.menu.set_screen(self.STATE_MENU)
+
+    @property
+    def paused(self):
+        return self.state == self.STATE_PAUSED
 
     def _new_block(self):
         # tạo ngẫu nhiên 1 trong 7 loại khối Tetris từ SHAPES
         return Block(random.choice(list(SHAPES.keys())))
 
+    def _change_state(self, new_state):
+        # chuyển trạng thái màn hình và làm mới bộ đếm thời gian khi quay lại chơi
+        self.state = new_state
+        if new_state in Menu.MENU_ITEMS:
+            self.menu.set_screen(new_state)
+        if new_state == self.STATE_PLAYING:
+            self.last_drop = pygame.time.get_ticks()
+
+    def start_new_game(self):
+        # khởi tạo lại bàn chơi, điểm số theo độ khó đã chọn và bắt đầu ván mới
+        self.board = Board()
+        self.score.reset(self.menu.selected_difficulty)
+        self.block = self._new_block()
+        self._change_state(self.STATE_PLAYING)
+
     def _try_move(self, dx, dy):
         # dịch khối theo (dx, dy) nếu không va chạm, trả về True nếu dịch được
-        if self.board.can_place(self.block, dx=dx, dy=dy):
+        if self.block is not None and self.board.can_place(self.block, dx=dx, dy=dy):
             self.block.x += dx
             self.block.y += dy
             return True
         return False
 
     def _lock_block(self):
-        # cố định khối chạm đáy vào bảng, xóa dòng đầy và sinh khối mới
+        # cố định khối chạm đáy vào bảng, xóa dòng đầy và kiểm tra Game Over
         self.board.place(self.block)
         removed = self.board.clear_lines()
         self.score.add_lines(removed)
-        self.block = self._new_block()
+        next_block = self._new_block()
         self.last_drop = pygame.time.get_ticks()
-        if not self.board.can_place(self.block):
+        if self.board.can_place(next_block):
+            self.block = next_block
+        else:
+            self.block = None
+            self._change_state(self.STATE_GAME_OVER)
+
+    def _handle_playing_event(self, event):
+        if event.type != pygame.KEYDOWN:
+            return
+        c = event.unicode.lower()
+        if c == 'p' or event.key == pygame.K_ESCAPE:
+            self._change_state(self.STATE_PAUSED)
+        elif self.block is not None:
+            if c == 'a' or event.key == pygame.K_LEFT:
+                self._try_move(-1, 0)
+            elif c == 'd' or event.key == pygame.K_RIGHT:
+                self._try_move(1, 0)
+            elif c == 'x' or event.key == pygame.K_DOWN:
+                self._try_move(0, 1)
+            elif c == 'w' or event.key == pygame.K_UP:
+                self.block.rotate(self.board)
+            elif event.key == pygame.K_SPACE:
+                while self._try_move(0, 1):
+                    pass
+                self._lock_block()
+
+    def _handle_menu_action(self, action):
+        if action in ("START", "RESTART", "PLAY_AGAIN"):
+            self.start_new_game()
+        elif action == "CONTROLS":
+            self._change_state(self.STATE_CONTROLS)
+        elif action in ("BACK", "MAIN_MENU"):
+            self._change_state(self.STATE_MENU)
+        elif action == "RESUME":
+            self._change_state(self.STATE_PLAYING)
+        elif action == "QUIT":
             self.running = False
 
     def handle_input(self):
-        # lắng nghe sự kiện bàn phím (A/D/X/W, phím mũi tên, Space, P) và đóng cửa sổ
+        # điều phối sự kiện bàn phím, chuột và đóng cửa sổ theo trạng thái hiện tại
+        state_at_frame_start = self.state
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
-            elif event.type == pygame.KEYDOWN:
-                c = event.unicode.lower()
-                if c == 'q' or event.key == pygame.K_ESCAPE:
-                    self.running = False
-                elif c == 'p':
-                    self.paused = not self.paused
-                    self.last_drop = pygame.time.get_ticks()
-                elif not self.paused:
-                    if c == 'a' or event.key == pygame.K_LEFT:
-                        self._try_move(-1, 0)
-                    elif c == 'd' or event.key == pygame.K_RIGHT:
-                        self._try_move(1, 0)
-                    elif c == 'x' or event.key == pygame.K_DOWN:
-                        self._try_move(0, 1)
-                    elif c == 'w' or event.key == pygame.K_UP:
-                        self.block.rotate(self.board)
-                    elif event.key == pygame.K_SPACE:
-                        while self._try_move(0, 1):
-                            pass
-                        self._lock_block()
+                continue
+            # tránh sự kiện thừa trong cùng 1 frame kích hoạt nhầm nút ở màn hình mới
+            if self.state != state_at_frame_start:
+                continue
+
+            if self.state == self.STATE_PLAYING:
+                self._handle_playing_event(event)
+            else:
+                action = self.menu.handle_event(event, self.state)
+                self._handle_menu_action(action)
 
     def update(self):
-        # tự động cho khối rơi theo chu kỳ drop_interval khi không tạm dừng
-        if self.paused:
+        # cập nhật hiệu ứng nền menu hoặc cho khối rơi tự động khi đang chơi
+        if self.state in (self.STATE_MENU, self.STATE_CONTROLS):
+            self.menu.update_background()
+            return
+        if self.state != self.STATE_PLAYING:
             return
         now = pygame.time.get_ticks()
         if now - self.last_drop >= self.score.drop_interval:
@@ -759,13 +815,53 @@ class Game:
             if not self._try_move(0, 1):
                 self._lock_block()
 
+    def render(self):
+        if self.state == self.STATE_MENU:
+            self.menu.draw_main_menu(self.score.best_score)
+        elif self.state == self.STATE_CONTROLS:
+            self.menu.draw_controls()
+        elif self.state == self.STATE_PLAYING:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=True,
+            )
+        elif self.state == self.STATE_PAUSED:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=False,
+            )
+            self.menu.draw_pause_menu(self.score.difficulty)
+        elif self.state == self.STATE_GAME_OVER:
+            self.renderer.draw(
+                self.board,
+                self.block,
+                self.score.score,
+                self.score.best_score,
+                self.score.lines_cleared,
+                self.score.difficulty,
+                flip=False,
+            )
+            self.menu.draw_game_over(
+                self.score.score, self.score.best_score, self.score.lines_cleared
+            )
+
     def run(self):
         # vòng lặp chính của trò chơi, đảm bảo đóng cửa sổ pygame an toàn khi kết thúc
         try:
             while self.running:
                 self.handle_input()
                 self.update()
-                self.renderer.draw(self.board, self.block, self.score.score)
+                self.render()
                 self.clock.tick(self.FPS)
         finally:
             pygame.quit()
