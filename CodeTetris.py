@@ -295,6 +295,278 @@ class Renderer:
             pygame.display.flip()
 
 
+class Menu:
+    MENU_ITEMS = {
+        "MAIN": ["START", "DIFFICULTY", "CONTROLS", "QUIT"],
+        "CONTROLS": ["BACK"],
+    }
+
+    LOGO_COLORS = [
+        (240, 65, 65),    # T
+        (240, 160, 0),    # E
+        (240, 230, 40),   # T
+        (50, 225, 90),    # R
+        (0, 230, 240),    # I
+        (185, 80, 255),   # S
+    ]
+
+    CONTROL_ROWS = [
+        ("A / Left", "Move block left"),
+        ("D / Right", "Move block right"),
+        ("W / Up", "Rotate clockwise 90 deg"),
+        ("X / Down", "Soft drop (1 cell)"),
+        ("SPACE", "Hard drop to bottom"),
+        ("P / ESC", "Pause / Resume game"),
+    ]
+
+    def __init__(self, screen):
+        self.screen = screen
+        self.width, self.height = screen.get_size()
+        self.logo_font = pygame.font.SysFont('consolas', 54, bold=True)
+        self.header_font = pygame.font.SysFont('consolas', 32, bold=True)
+        self.button_font = pygame.font.SysFont('consolas', 19, bold=True)
+        self.body_font = pygame.font.SysFont('consolas', 16, bold=True)
+        self.hint_font = pygame.font.SysFont('consolas', 14)
+
+        self.selected_index = 0
+        self.difficulty_index = ScoreManager.DIFFICULTY_ORDER.index("NORMAL")
+        self.button_rects = []
+        self.bg_pieces = [self._create_bg_piece(random_y=True) for _ in range(9)]
+
+    @property
+    def selected_difficulty(self):
+        return ScoreManager.DIFFICULTY_ORDER[self.difficulty_index]
+
+    def set_screen(self, menu_type):
+        # đặt lại vị trí nút chọn về đầu mỗi khi chuyển màn hình menu
+        self.selected_index = 0
+        self.button_rects = []
+
+    def cycle_difficulty(self, step=1):
+        count = len(ScoreManager.DIFFICULTY_ORDER)
+        self.difficulty_index = (self.difficulty_index + step) % count
+        return self.selected_difficulty
+
+    def _create_bg_piece(self, random_y=False):
+        kind = random.choice(list(SHAPES.keys()))
+        start_y = (
+            random.uniform(-self.height, self.height)
+            if random_y
+            else random.uniform(-130, -40)
+        )
+        return {
+            "kind": kind,
+            "shape": SHAPES[kind],
+            "x": random.uniform(15, self.width - 105),
+            "y": start_y,
+            "speed": random.uniform(0.5, 1.35),
+            "cell": random.choice([18, 22, 26]),
+        }
+
+    def update_background(self):
+        # cập nhật vị trí các khối rơi trang trí phía sau menu chính
+        for idx, piece in enumerate(self.bg_pieces):
+            piece["y"] += piece["speed"]
+            if piece["y"] > self.height + 20:
+                self.bg_pieces[idx] = self._create_bg_piece(random_y=False)
+
+    def _draw_background(self):
+        self.screen.fill((10, 12, 20))
+
+        # Lưới nền chìm đồng bộ với bàn chơi Tetris
+        grid_color = (16, 20, 32)
+        for gx in range(0, self.width, 30):
+            pygame.draw.line(self.screen, grid_color, (gx, 0), (gx, self.height))
+        for gy in range(0, self.height, 30):
+            pygame.draw.line(self.screen, grid_color, (0, gy), (self.width, gy))
+
+        # Các khối Tetromino rơi chậm làm nền mờ
+        for piece in self.bg_pieces:
+            base = Renderer.COLORS[piece["kind"]]
+            fill = tuple(max(16, v // 5) for v in base)
+            border = tuple(max(26, v // 3) for v in base)
+            cell = piece["cell"]
+            for i in range(4):
+                for j in range(4):
+                    if piece["shape"][i][j] != ' ':
+                        rect = pygame.Rect(
+                            int(piece["x"] + j * cell),
+                            int(piece["y"] + i * cell),
+                            cell - 2,
+                            cell - 2,
+                        )
+                        pygame.draw.rect(self.screen, fill, rect, border_radius=3)
+                        pygame.draw.rect(self.screen, border, rect, 1, border_radius=3)
+
+    def _draw_logo(self, center_y):
+        letters = "TETRIS"
+        spacing = 8
+        surfaces = [
+            (
+                self.logo_font.render(ch, True, self.LOGO_COLORS[idx]),
+                self.logo_font.render(ch, True, (5, 7, 14)),
+            )
+            for idx, ch in enumerate(letters)
+        ]
+        total_w = sum(s[0].get_width() for s in surfaces) + spacing * (len(letters) - 1)
+        cur_x = (self.width - total_w) // 2
+        for fg, shadow in surfaces:
+            rect = fg.get_rect(midtop=(cur_x + fg.get_width() // 2, center_y))
+            self.screen.blit(shadow, rect.move(3, 4))
+            self.screen.blit(fg, rect)
+            cur_x += fg.get_width() + spacing
+
+    def _draw_buttons(self, button_specs, start_y, btn_width=290, btn_height=48, gap=60):
+        self.button_rects = []
+        for idx, (action, label, accent) in enumerate(button_specs):
+            is_selected = idx == self.selected_index
+            rect = pygame.Rect(
+                (self.width - btn_width) // 2,
+                start_y + idx * gap,
+                btn_width,
+                btn_height,
+            )
+            bg_color = (34, 43, 66) if is_selected else (22, 27, 42)
+            border_color = accent if is_selected else (54, 66, 96)
+            text_color = accent if is_selected else (225, 230, 245)
+
+            pygame.draw.rect(self.screen, bg_color, rect, border_radius=8)
+            pygame.draw.rect(
+                self.screen, border_color, rect, 2 if is_selected else 1, border_radius=8
+            )
+
+            if is_selected:
+                bar = pygame.Rect(rect.left + 6, rect.top + 10, 4, rect.height - 20)
+                pygame.draw.rect(self.screen, accent, bar, border_radius=2)
+
+            text_surf = self.button_font.render(label, True, text_color)
+            self.screen.blit(text_surf, text_surf.get_rect(center=rect.center))
+            self.button_rects.append((rect, action))
+
+    def draw_main_menu(self, best_score=0):
+        self._draw_background()
+        self._draw_logo(62)
+
+        subtitle = self.body_font.render(
+            "OOP ARCADE EDITION", True, (150, 168, 200)
+        )
+        self.screen.blit(
+            subtitle, subtitle.get_rect(center=(self.width // 2, 136))
+        )
+
+        best_badge = pygame.Rect((self.width - 220) // 2, 158, 220, 32)
+        pygame.draw.rect(self.screen, (18, 23, 36), best_badge, border_radius=16)
+        pygame.draw.rect(self.screen, (70, 86, 122), best_badge, 1, border_radius=16)
+        best_text = self.body_font.render(
+            f"BEST SCORE: {best_score}", True, (255, 225, 105)
+        )
+        self.screen.blit(best_text, best_text.get_rect(center=best_badge.center))
+
+        diff = self.selected_difficulty
+        diff_color = Renderer.DIFFICULTY_COLORS.get(diff, (70, 210, 255))
+        specs = [
+            ("START", "START GAME", (255, 225, 105)),
+            ("DIFFICULTY", f"MODE: < {diff} >", diff_color),
+            ("CONTROLS", "CONTROLS", (120, 220, 255)),
+            ("QUIT", "QUIT", (255, 105, 105)),
+        ]
+        self._draw_buttons(specs, start_y=214, btn_width=300, btn_height=50, gap=64)
+
+        hint = self.hint_font.render(
+            "Up/Down or Mouse: Navigate  |  Enter/Click: Select",
+            True,
+            (125, 140, 170),
+        )
+        self.screen.blit(hint, hint.get_rect(center=(self.width // 2, 560)))
+        pygame.display.flip()
+
+    def draw_controls(self):
+        self._draw_background()
+
+        card = pygame.Rect(65, 46, self.width - 130, 430)
+        pygame.draw.rect(self.screen, (20, 25, 39), card, border_radius=12)
+        pygame.draw.rect(self.screen, (68, 84, 122), card, 2, border_radius=12)
+
+        title = self.header_font.render("HOW TO PLAY", True, (255, 225, 105))
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, 86)))
+        pygame.draw.line(
+            self.screen, (48, 60, 90), (card.left + 30, 116), (card.right - 30, 116), 1
+        )
+
+        row_y = 144
+        for key_label, desc in self.CONTROL_ROWS:
+            key_rect = pygame.Rect(card.left + 34, row_y - 6, 138, 32)
+            pygame.draw.rect(self.screen, (13, 17, 28), key_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (82, 102, 148), key_rect, 1, border_radius=6)
+
+            key_surf = self.body_font.render(key_label, True, (120, 225, 255))
+            self.screen.blit(key_surf, key_surf.get_rect(center=key_rect.center))
+
+            desc_surf = self.body_font.render(desc, True, (225, 232, 245))
+            self.screen.blit(desc_surf, (key_rect.right + 22, row_y + 1))
+            row_y += 50
+
+        self._draw_buttons(
+            [("BACK", "BACK TO MENU", (255, 225, 105))],
+            start_y=502,
+            btn_width=240,
+            btn_height=48,
+            gap=56,
+        )
+        pygame.display.flip()
+
+    def handle_event(self, event, menu_type):
+        items = self.MENU_ITEMS.get(menu_type, [])
+        if not items:
+            return None
+
+        if event.type == pygame.MOUSEMOTION:
+            for idx, (rect, _) in enumerate(self.button_rects):
+                if rect.collidepoint(event.pos):
+                    self.selected_index = idx
+                    break
+
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for idx, (rect, action) in enumerate(self.button_rects):
+                if rect.collidepoint(event.pos):
+                    self.selected_index = idx
+                    if action == "DIFFICULTY":
+                        step = -1 if event.pos[0] < rect.left + rect.width // 3 else 1
+                        self.cycle_difficulty(step)
+                    return action
+
+        elif event.type == pygame.KEYDOWN:
+            c = event.unicode.lower()
+            if event.key == pygame.K_UP or c == 'w':
+                self.selected_index = (self.selected_index - 1) % len(items)
+            elif event.key == pygame.K_DOWN or c in ('s', 'x'):
+                self.selected_index = (self.selected_index + 1) % len(items)
+            elif items[self.selected_index] == "DIFFICULTY" and (
+                event.key == pygame.K_LEFT or c == 'a'
+            ):
+                self.cycle_difficulty(-1)
+                return "DIFFICULTY"
+            elif items[self.selected_index] == "DIFFICULTY" and (
+                event.key == pygame.K_RIGHT or c == 'd'
+            ):
+                self.cycle_difficulty(1)
+                return "DIFFICULTY"
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                action = items[self.selected_index]
+                if action == "DIFFICULTY":
+                    self.cycle_difficulty(1)
+                return action
+            elif menu_type == "CONTROLS" and event.key in (
+                pygame.K_ESCAPE,
+                pygame.K_BACKSPACE,
+            ):
+                return "BACK"
+            elif menu_type == "MAIN" and (event.key == pygame.K_ESCAPE or c == 'q'):
+                return "QUIT"
+
+        return None
+
+
 class Game:
     FPS = 60
 
