@@ -427,8 +427,17 @@ class Renderer:
 class Menu:
     MENU_ITEMS = {
         "MAIN": ["START", "DIFFICULTY", "CONTROLS", "QUIT"],
-        "CONTROLS": ["BACK"],
-        "PAUSED": ["RESUME", "RESTART", "MAIN_MENU", "QUIT"],
+        "CONTROLS": [
+            "REBIND:MOVE_LEFT",
+            "REBIND:MOVE_RIGHT",
+            "REBIND:ROTATE",
+            "REBIND:SOFT_DROP",
+            "REBIND:HARD_DROP",
+            "REBIND:PAUSE",
+            "RESET_KEYS",
+            "BACK",
+        ],
+        "PAUSED": ["RESUME", "CONTROLS", "RESTART", "MAIN_MENU", "QUIT"],
         "GAME_OVER": ["PLAY_AGAIN", "MAIN_MENU", "QUIT"],
     }
 
@@ -441,20 +450,13 @@ class Menu:
         (185, 80, 255),   # S
     ]
 
-    CONTROL_ROWS = [
-        ("A / Left", "Move block left"),
-        ("D / Right", "Move block right"),
-        ("W / Up", "Rotate clockwise 90 deg"),
-        ("X / Down", "Soft drop (1 cell)"),
-        ("SPACE", "Hard drop to bottom"),
-        ("P / ESC", "Pause / Resume game"),
-    ]
-
-    def __init__(self, screen):
+    def __init__(self, screen, keybindings=None):
         self.screen = screen
+        self.keybindings = keybindings if keybindings is not None else KeyBindings()
         self.width, self.height = screen.get_size()
         self.logo_font = pygame.font.SysFont('consolas', 54, bold=True)
         self.header_font = pygame.font.SysFont('consolas', 32, bold=True)
+        self.section_font = pygame.font.SysFont('consolas', 26, bold=True)
         self.button_font = pygame.font.SysFont('consolas', 19, bold=True)
         self.body_font = pygame.font.SysFont('consolas', 16, bold=True)
         self.hint_font = pygame.font.SysFont('consolas', 14)
@@ -462,6 +464,8 @@ class Menu:
         self.selected_index = 0
         self.difficulty_index = ScoreManager.DIFFICULTY_ORDER.index("NORMAL")
         self.button_rects = []
+        self.rebinding_action = None
+        self.rebind_status = ""
         self.bg_pieces = [self._create_bg_piece(random_y=True) for _ in range(9)]
 
     @property
@@ -469,9 +473,11 @@ class Menu:
         return ScoreManager.DIFFICULTY_ORDER[self.difficulty_index]
 
     def set_screen(self, menu_type):
-        # đặt lại vị trí nút chọn về đầu mỗi khi chuyển màn hình menu
+        # đặt lại vị trí nút chọn và trạng thái chờ gán phím khi chuyển màn hình
         self.selected_index = 0
         self.button_rects = []
+        self.rebinding_action = None
+        self.rebind_status = ""
 
     def cycle_difficulty(self, step=1):
         count = len(ScoreManager.DIFFICULTY_ORDER)
@@ -623,37 +629,119 @@ class Menu:
 
     def draw_controls(self):
         self._draw_background()
+        self.button_rects = []
 
-        card = pygame.Rect(65, 46, self.width - 130, 430)
+        card = pygame.Rect(50, 30, self.width - 100, 466)
         pygame.draw.rect(self.screen, (20, 25, 39), card, border_radius=12)
         pygame.draw.rect(self.screen, (68, 84, 122), card, 2, border_radius=12)
 
-        title = self.header_font.render("HOW TO PLAY", True, (255, 225, 105))
-        self.screen.blit(title, title.get_rect(center=(self.width // 2, 86)))
+        title = self.section_font.render("CONTROLS & KEYBINDS", True, (255, 225, 105))
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, 62)))
+
+        if self.rebinding_action is not None:
+            lbl = self.keybindings.get_action_label(self.rebinding_action)
+            status_msg = f"Press new key for {lbl}... (ESC to cancel)"
+            status_color = (255, 225, 105)
+        elif self.rebind_status:
+            status_msg = self.rebind_status
+            status_color = (95, 230, 150)
+        else:
+            status_msg = "Click a control or press Enter to rebind"
+            status_color = (145, 162, 195)
+
+        status_surf = self.hint_font.render(status_msg, True, status_color)
+        self.screen.blit(status_surf, status_surf.get_rect(center=(self.width // 2, 96)))
+
         pygame.draw.line(
-            self.screen, (48, 60, 90), (card.left + 30, 116), (card.right - 30, 116), 1
+            self.screen, (48, 60, 90), (card.left + 26, 116), (card.right - 26, 116), 1
         )
 
-        row_y = 144
-        for key_label, desc in self.CONTROL_ROWS:
-            key_rect = pygame.Rect(card.left + 34, row_y - 6, 138, 32)
-            pygame.draw.rect(self.screen, (13, 17, 28), key_rect, border_radius=6)
-            pygame.draw.rect(self.screen, (82, 102, 148), key_rect, 1, border_radius=6)
+        for idx, (action_id, desc) in enumerate(KeyBindings.ACTIONS):
+            ry = 130 + idx * 58
+            row_rect = pygame.Rect(card.left + 24, ry, card.width - 48, 46)
+            is_selected = idx == self.selected_index
+            is_waiting = self.rebinding_action == action_id
 
-            key_surf = self.body_font.render(key_label, True, (120, 225, 255))
-            self.screen.blit(key_surf, key_surf.get_rect(center=key_rect.center))
+            if is_waiting:
+                row_bg = (48, 42, 22)
+                row_border = (255, 225, 105)
+                border_w = 2
+            elif is_selected:
+                row_bg = (30, 39, 62)
+                row_border = (120, 220, 255)
+                border_w = 2
+            else:
+                row_bg = (15, 19, 31)
+                row_border = (46, 58, 86)
+                border_w = 1
 
-            desc_surf = self.body_font.render(desc, True, (225, 232, 245))
-            self.screen.blit(desc_surf, (key_rect.right + 22, row_y + 1))
-            row_y += 50
+            pygame.draw.rect(self.screen, row_bg, row_rect, border_radius=8)
+            pygame.draw.rect(self.screen, row_border, row_rect, border_w, border_radius=8)
 
-        self._draw_buttons(
-            [("BACK", "BACK TO MENU", (255, 225, 105))],
-            start_y=502,
-            btn_width=240,
-            btn_height=48,
-            gap=56,
+            if is_selected and not is_waiting:
+                bar = pygame.Rect(row_rect.left + 6, row_rect.top + 9, 4, row_rect.height - 18)
+                pygame.draw.rect(self.screen, (120, 220, 255), bar, border_radius=2)
+
+            desc_surf = self.body_font.render(desc, True, (232, 238, 248))
+            desc_y = row_rect.centery - desc_surf.get_height() // 2
+            self.screen.blit(desc_surf, (row_rect.left + 18, desc_y))
+
+            alt_hint = self.keybindings.get_secondary_hint(action_id)
+            if alt_hint:
+                alt_surf = self.hint_font.render(f"(+{alt_hint})", True, (118, 136, 170))
+                alt_y = row_rect.centery - alt_surf.get_height() // 2
+                self.screen.blit(
+                    alt_surf, (row_rect.left + 26 + desc_surf.get_width(), alt_y)
+                )
+
+            badge_rect = pygame.Rect(row_rect.right - 156, row_rect.top + 7, 142, 32)
+            if is_waiting:
+                badge_bg = (68, 56, 20)
+                badge_border = (255, 225, 105)
+                key_label = "PRESS KEY..."
+                key_color = (255, 225, 105)
+            else:
+                badge_bg = (11, 15, 25)
+                badge_border = (90, 116, 168) if is_selected else (62, 78, 115)
+                key_label = KeyBindings.format_key(self.keybindings.get_key(action_id))
+                key_color = (255, 225, 105) if is_selected else (120, 225, 255)
+
+            pygame.draw.rect(self.screen, badge_bg, badge_rect, border_radius=6)
+            pygame.draw.rect(self.screen, badge_border, badge_rect, 1, border_radius=6)
+            key_surf = self.body_font.render(key_label, True, key_color)
+            self.screen.blit(key_surf, key_surf.get_rect(center=badge_rect.center))
+
+            self.button_rects.append((row_rect, f"REBIND:{action_id}"))
+
+        bottom_buttons = [
+            (6, "RESET_KEYS", "RESET DEFAULTS", (255, 165, 85), 70),
+            (7, "BACK", "BACK", (255, 225, 105), 335),
+        ]
+        for idx, action, label, accent, bx in bottom_buttons:
+            is_selected = idx == self.selected_index and self.rebinding_action is None
+            rect = pygame.Rect(bx, 512, 225, 46)
+            bg_color = (34, 43, 66) if is_selected else (22, 27, 42)
+            border_color = accent if is_selected else (54, 66, 96)
+            text_color = accent if is_selected else (225, 230, 245)
+
+            pygame.draw.rect(self.screen, bg_color, rect, border_radius=8)
+            pygame.draw.rect(
+                self.screen, border_color, rect, 2 if is_selected else 1, border_radius=8
+            )
+            if is_selected:
+                bar = pygame.Rect(rect.left + 6, rect.top + 10, 4, rect.height - 20)
+                pygame.draw.rect(self.screen, accent, bar, border_radius=2)
+
+            btn_surf = self.button_font.render(label, True, text_color)
+            self.screen.blit(btn_surf, btn_surf.get_rect(center=rect.center))
+            self.button_rects.append((rect, action))
+
+        footer = self.hint_font.render(
+            "ESC: Back / Cancel  |  Duplicate keys swap automatically",
+            True,
+            (120, 136, 168),
         )
+        self.screen.blit(footer, footer.get_rect(center=(self.width // 2, 578)))
         pygame.display.flip()
 
     def _draw_overlay(self, board_alpha=195, sidebar_alpha=110):
@@ -672,36 +760,38 @@ class Menu:
         self._draw_overlay(board_alpha=190, sidebar_alpha=105)
         center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
 
-        card = pygame.Rect(center_x - 168, 92, 336, 416)
+        card = pygame.Rect(center_x - 168, 72, 336, 456)
         pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
         pygame.draw.rect(self.screen, (82, 102, 148), card, 2, border_radius=12)
 
         title = self.header_font.render("PAUSED", True, (255, 225, 105))
-        self.screen.blit(title, title.get_rect(center=(center_x, 136)))
+        self.screen.blit(title, title.get_rect(center=(center_x, 114)))
 
         mode_color = Renderer.DIFFICULTY_COLORS.get(difficulty, (155, 170, 197))
         subtitle = self.body_font.render(f"MODE: {difficulty}", True, mode_color)
-        self.screen.blit(subtitle, subtitle.get_rect(center=(center_x, 172)))
+        self.screen.blit(subtitle, subtitle.get_rect(center=(center_x, 148)))
 
         specs = [
             ("RESUME", "RESUME", (80, 225, 130)),
+            ("CONTROLS", "CONTROLS", (120, 220, 255)),
             ("RESTART", "RESTART", (255, 225, 105)),
-            ("MAIN_MENU", "MAIN MENU", (120, 220, 255)),
+            ("MAIN_MENU", "MAIN MENU", (175, 195, 235)),
             ("QUIT", "QUIT", (255, 105, 105)),
         ]
         self._draw_buttons(
             specs,
-            start_y=208,
+            start_y=180,
             btn_width=246,
-            btn_height=46,
-            gap=58,
+            btn_height=43,
+            gap=52,
             center_x=center_x,
         )
 
+        p_key = KeyBindings.format_key(self.keybindings.get_key("PAUSE"))
         hint = self.hint_font.render(
-            "Press P or ESC to resume", True, (130, 145, 175)
+            f"Press {p_key} or ESC to resume", True, (130, 145, 175)
         )
-        self.screen.blit(hint, hint.get_rect(center=(center_x, 474)))
+        self.screen.blit(hint, hint.get_rect(center=(center_x, 498)))
         pygame.display.flip()
 
     def draw_game_over(self, score, best_score, lines_cleared):
@@ -759,9 +849,58 @@ class Menu:
         self.screen.blit(hint, hint.get_rect(center=(center_x, 498)))
         pygame.display.flip()
 
+    def _activate_item(self, action, rect=None, click_pos=None):
+        if action == "DIFFICULTY":
+            if rect is not None and click_pos is not None:
+                step = -1 if click_pos[0] < rect.left + rect.width // 3 else 1
+            else:
+                step = 1
+            self.cycle_difficulty(step)
+            return "DIFFICULTY"
+        if action.startswith("REBIND:"):
+            self.rebinding_action = action.split(":", 1)[1]
+            self.rebind_status = ""
+            return "START_REBIND"
+        if action == "RESET_KEYS":
+            self.keybindings.reset_defaults()
+            self.rebinding_action = None
+            self.rebind_status = "Restored default keybindings"
+            return "RESET_KEYS"
+        return action
+
     def handle_event(self, event, menu_type):
         items = self.MENU_ITEMS.get(menu_type, [])
         if not items:
+            return None
+
+        # Chế độ chờ người chơi nhấn phím mới khi đang đổi keybind
+        if menu_type == "CONTROLS" and self.rebinding_action is not None:
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.rebinding_action = None
+                    self.rebind_status = "Canceled key change"
+                elif event.key != pygame.K_UNKNOWN:
+                    action = self.rebinding_action
+                    action_label = self.keybindings.get_action_label(action)
+                    key_label = KeyBindings.format_key(event.key)
+                    swapped = self.keybindings.set_key(action, event.key)
+                    if swapped:
+                        swap_label = self.keybindings.get_action_label(swapped)
+                        self.rebind_status = (
+                            f"{action_label} -> {key_label} (swapped with {swap_label})"
+                        )
+                    else:
+                        self.rebind_status = f"{action_label} bound to {key_label}"
+                    self.rebinding_action = None
+                return "KEYBIND_UPDATED"
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for idx, (rect, action) in enumerate(self.button_rects):
+                    if rect.collidepoint(event.pos):
+                        self.selected_index = idx
+                        self.rebinding_action = None
+                        return self._activate_item(action, rect, event.pos)
+                self.rebinding_action = None
+                self.rebind_status = "Canceled key change"
             return None
 
         if event.type == pygame.MOUSEMOTION:
@@ -774,15 +913,23 @@ class Menu:
             for idx, (rect, action) in enumerate(self.button_rects):
                 if rect.collidepoint(event.pos):
                     self.selected_index = idx
-                    if action == "DIFFICULTY":
-                        step = -1 if event.pos[0] < rect.left + rect.width // 3 else 1
-                        self.cycle_difficulty(step)
-                    return action
+                    return self._activate_item(action, rect, event.pos)
 
         elif event.type == pygame.KEYDOWN:
             c = event.unicode.lower()
-            if menu_type == "PAUSED" and (event.key == pygame.K_ESCAPE or c == 'p'):
-                return "RESUME"
+            nav_keys = {
+                pygame.K_UP,
+                pygame.K_DOWN,
+                pygame.K_RETURN,
+                pygame.K_KP_ENTER,
+                pygame.K_SPACE,
+            }
+            if menu_type == "PAUSED":
+                if event.key == pygame.K_ESCAPE:
+                    return "RESUME"
+                pause_key = self.keybindings.get_key("PAUSE")
+                if pause_key not in nav_keys and self.keybindings.matches("PAUSE", event):
+                    return "RESUME"
             if menu_type == "GAME_OVER" and event.key == pygame.K_ESCAPE:
                 return "MAIN_MENU"
             if menu_type == "CONTROLS" and event.key in (
@@ -793,10 +940,16 @@ class Menu:
             if menu_type == "MAIN" and (event.key == pygame.K_ESCAPE or c == 'q'):
                 return "QUIT"
 
-            if event.key == pygame.K_UP or c == 'w':
+            if event.key == pygame.K_UP or (menu_type != "CONTROLS" and c == 'w'):
                 self.selected_index = (self.selected_index - 1) % len(items)
-            elif event.key == pygame.K_DOWN or c in ('s', 'x'):
+            elif event.key == pygame.K_DOWN or (
+                menu_type != "CONTROLS" and c in ('s', 'x')
+            ):
                 self.selected_index = (self.selected_index + 1) % len(items)
+            elif menu_type == "CONTROLS" and self.selected_index in (6, 7) and (
+                event.key in (pygame.K_LEFT, pygame.K_RIGHT)
+            ):
+                self.selected_index = 7 if self.selected_index == 6 else 6
             elif items[self.selected_index] == "DIFFICULTY" and (
                 event.key == pygame.K_LEFT or c == 'a'
             ):
@@ -808,10 +961,7 @@ class Menu:
                 self.cycle_difficulty(1)
                 return "DIFFICULTY"
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                action = items[self.selected_index]
-                if action == "DIFFICULTY":
-                    self.cycle_difficulty(1)
-                return action
+                return self._activate_item(items[self.selected_index])
 
         return None
 
