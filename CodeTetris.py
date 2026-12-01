@@ -352,7 +352,8 @@ class KeyBindings:
 class Renderer:
 
     CELL_SIZE = 30
-    SIDEBAR_WIDTH = 180
+    LEFT_PANEL_WIDTH = 165
+    SIDEBAR_WIDTH = 165
 
     COLORS = {
         '#': (110, 110, 110),
@@ -373,15 +374,19 @@ class Renderer:
 
     def __init__(self, board):
         # Renderer chi ve; Board va Block quan ly trang thai game.
+        self.board_x = self.LEFT_PANEL_WIDTH
         self.board_width = board.w * self.CELL_SIZE
         self.board_height = board.h * self.CELL_SIZE
         self.screen = pygame.display.set_mode(
-            (self.board_width + self.SIDEBAR_WIDTH, self.board_height)
+            (
+                self.LEFT_PANEL_WIDTH + self.board_width + self.SIDEBAR_WIDTH,
+                self.board_height,
+            )
         )
         pygame.display.set_caption('Tetris OOP')
-        self.title_font = pygame.font.SysFont('consolas', 26, bold=True)
+        self.title_font = pygame.font.SysFont('consolas', 25, bold=True)
         self.text_font = pygame.font.SysFont('consolas', 16, bold=True)
-        self.value_font = pygame.font.SysFont('consolas', 22, bold=True)
+        self.value_font = pygame.font.SysFont('consolas', 21, bold=True)
         self.hint_font = pygame.font.SysFont('consolas', 13)
 
     def _draw_cell(self, row, col, kind):
@@ -389,7 +394,7 @@ class Renderer:
             return
         color = self.COLORS[kind]
         rect = pygame.Rect(
-            col * self.CELL_SIZE + 1,
+            self.board_x + col * self.CELL_SIZE + 1,
             row * self.CELL_SIZE + 1,
             self.CELL_SIZE - 2,
             self.CELL_SIZE - 2,
@@ -398,6 +403,47 @@ class Renderer:
         if kind != '#':
             light = tuple(min(255, value + 70) for value in color)
             pygame.draw.rect(self.screen, light, rect.inflate(-6, -6), 2, border_radius=2)
+
+    def _draw_piece_preview(self, kind, box_rect, cell_size=22, dimmed=False):
+        # căn giữa khối 4x4 theo khung bao thực tế của các ô khác khoảng trắng
+        if not kind or kind not in SHAPES:
+            return
+        shape = SHAPES[kind]
+        occupied = [
+            (i, j)
+            for i in range(4)
+            for j in range(4)
+            if shape[i][j] != ' '
+        ]
+        if not occupied:
+            return
+
+        min_r = min(r for r, _ in occupied)
+        max_r = max(r for r, _ in occupied)
+        min_c = min(c for _, c in occupied)
+        max_c = max(c for _, c in occupied)
+
+        piece_w = (max_c - min_c + 1) * cell_size
+        piece_h = (max_r - min_r + 1) * cell_size
+        origin_x = box_rect.centerx - piece_w // 2
+        origin_y = box_rect.centery - piece_h // 2
+
+        raw_color = self.COLORS[kind]
+        color = tuple(max(45, v // 3) for v in raw_color) if dimmed else raw_color
+        light = tuple(min(255, v + (25 if dimmed else 70)) for v in color)
+
+        for r, c in occupied:
+            rect = pygame.Rect(
+                origin_x + (c - min_c) * cell_size + 1,
+                origin_y + (r - min_r) * cell_size + 1,
+                cell_size - 2,
+                cell_size - 2,
+            )
+            pygame.draw.rect(self.screen, color, rect, border_radius=2)
+            if cell_size >= 16:
+                pygame.draw.rect(
+                    self.screen, light, rect.inflate(-5, -5), 2, border_radius=2
+                )
 
     def draw(
         self,
@@ -408,11 +454,14 @@ class Renderer:
         lines_cleared=0,
         difficulty="NORMAL",
         keybindings=None,
+        held_kind=None,
+        can_hold=True,
+        next_kinds=None,
         flip=True,
     ):
         self.screen.fill((10, 12, 20))
 
-        # Ve cac o da co dinh va tuong.
+        # Ve cac o da co dinh va tuong o cot giua.
         for row, cells in enumerate(board.grid):
             for col, kind in enumerate(cells):
                 self._draw_cell(row, col, kind)
@@ -423,74 +472,170 @@ class Renderer:
                 if 0 <= row < board.h and 0 <= col < board.w:
                     self._draw_cell(row, col, kind)
 
-        # Khu vuc thong tin nam ben phai ban choi.
-        sidebar = pygame.Rect(
-            self.board_width, 0, self.SIDEBAR_WIDTH, self.board_height
-        )
-        pygame.draw.rect(self.screen, (24, 29, 43), sidebar)
-        x = self.board_width + 18
+        # ================= COT TRAI: HOLD BOX + THONG SO =================
+        left_panel = pygame.Rect(0, 0, self.LEFT_PANEL_WIDTH, self.board_height)
+        pygame.draw.rect(self.screen, (24, 29, 43), left_panel)
+        lx = 16
+        l_inner_w = self.LEFT_PANEL_WIDTH - 32
 
         self.screen.blit(
-            self.title_font.render('TETRIS', True, (240, 242, 250)), (x, 28)
+            self.text_font.render('HOLD', True, (155, 170, 197)), (lx, 24)
         )
+        hold_key_name = (
+            KeyBindings.format_key(keybindings.get_key("HOLD"))[:7]
+            if keybindings is not None
+            else "C"
+        )
+        hold_tag = self.hint_font.render(
+            f"[{hold_key_name}]",
+            True,
+            (120, 225, 255) if can_hold else (105, 118, 145),
+        )
+        self.screen.blit(hold_tag, (lx + l_inner_w - hold_tag.get_width(), 26))
+
+        hold_rect = pygame.Rect(lx, 48, l_inner_w, 102)
+        hold_border = (82, 108, 158) if (held_kind and can_hold) else (48, 60, 90)
+        pygame.draw.rect(self.screen, (13, 17, 28), hold_rect, border_radius=8)
+        pygame.draw.rect(self.screen, hold_border, hold_rect, 1, border_radius=8)
+
+        if held_kind is None:
+            empty_surf = self.hint_font.render('EMPTY', True, (68, 80, 108))
+            self.screen.blit(empty_surf, empty_surf.get_rect(center=hold_rect.center))
+        elif not can_hold:
+            self._draw_piece_preview(
+                held_kind, hold_rect.move(0, -7), cell_size=20, dimmed=True
+            )
+            lock_surf = self.hint_font.render('LOCKED', True, (135, 145, 170))
+            self.screen.blit(
+                lock_surf,
+                lock_surf.get_rect(center=(hold_rect.centerx, hold_rect.bottom - 12)),
+            )
+        else:
+            self._draw_piece_preview(
+                held_kind, hold_rect, cell_size=22, dimmed=False
+            )
+
         pygame.draw.line(
-            self.screen,
-            (48, 58, 84),
-            (x, 68),
-            (self.board_width + self.SIDEBAR_WIDTH - 18, 68),
-            2,
+            self.screen, (48, 58, 84), (lx, 168), (lx + l_inner_w, 168), 2
         )
 
         self.screen.blit(
-            self.text_font.render('SCORE', True, (155, 170, 197)), (x, 86)
+            self.text_font.render('SCORE', True, (155, 170, 197)), (lx, 184)
         )
         self.screen.blit(
-            self.title_font.render(str(score), True, (255, 225, 105)), (x, 110)
+            self.title_font.render(str(score), True, (255, 225, 105)), (lx, 206)
         )
 
         self.screen.blit(
-            self.text_font.render('BEST', True, (155, 170, 197)), (x, 162)
+            self.text_font.render('BEST', True, (155, 170, 197)), (lx, 254)
         )
         self.screen.blit(
             self.value_font.render(str(max(score, best_score)), True, (120, 230, 255)),
-            (x, 184),
+            (lx, 276),
         )
 
         self.screen.blit(
-            self.text_font.render('LINES', True, (155, 170, 197)), (x, 234)
+            self.text_font.render('LINES', True, (155, 170, 197)), (lx, 322)
         )
         self.screen.blit(
             self.value_font.render(str(lines_cleared), True, (240, 242, 250)),
-            (x, 256),
+            (lx, 344),
         )
 
         self.screen.blit(
-            self.text_font.render('MODE', True, (155, 170, 197)), (x, 308)
+            self.text_font.render('MODE', True, (155, 170, 197)), (lx, 390)
         )
         mode_color = self.DIFFICULTY_COLORS.get(difficulty, (240, 242, 250))
-        badge_rect = pygame.Rect(x, 332, self.SIDEBAR_WIDTH - 36, 30)
+        badge_rect = pygame.Rect(lx, 414, l_inner_w, 30)
         pygame.draw.rect(self.screen, (15, 19, 30), badge_rect, border_radius=6)
         pygame.draw.rect(self.screen, mode_color, badge_rect, 1, border_radius=6)
         mode_surf = self.text_font.render(difficulty, True, mode_color)
         self.screen.blit(mode_surf, mode_surf.get_rect(center=badge_rect.center))
 
-        # Goi y phim tat nhanh o cuoi sidebar theo keybind hien tai.
         if keybindings is not None:
             p_key = KeyBindings.format_key(keybindings.get_key("PAUSE"))
-            pause_label = f"{p_key}/ESC" if len(p_key) <= 4 else p_key[:8]
-            drop_label = KeyBindings.format_key(keybindings.get_key("HARD_DROP"))[:8]
+            pause_label = f"{p_key}/ESC" if len(p_key) <= 3 else p_key[:7]
+            drop_label = KeyBindings.format_key(keybindings.get_key("HARD_DROP"))[:7]
+            hold_label = KeyBindings.format_key(keybindings.get_key("HOLD"))[:7]
         else:
             pause_label = "P/ESC"
             drop_label = "SPACE"
+            hold_label = "C"
 
         self.screen.blit(
-            self.hint_font.render(f"{pause_label:<8}: Pause", True, (130, 145, 175)),
-            (x, self.board_height - 58),
+            self.hint_font.render(f"{hold_label:<7}: Hold", True, (130, 145, 175)),
+            (lx, self.board_height - 76),
         )
         self.screen.blit(
-            self.hint_font.render(f"{drop_label:<8}: Drop", True, (130, 145, 175)),
-            (x, self.board_height - 36),
+            self.hint_font.render(f"{drop_label:<7}: Drop", True, (130, 145, 175)),
+            (lx, self.board_height - 55),
         )
+        self.screen.blit(
+            self.hint_font.render(f"{pause_label:<7}: Pause", True, (130, 145, 175)),
+            (lx, self.board_height - 34),
+        )
+
+        # ================= COT PHAI: TIEU DE + NEXT QUEUE =================
+        rx_panel = self.board_x + self.board_width
+        right_panel = pygame.Rect(
+            rx_panel, 0, self.SIDEBAR_WIDTH, self.board_height
+        )
+        pygame.draw.rect(self.screen, (24, 29, 43), right_panel)
+        rx = rx_panel + 16
+        r_inner_w = self.SIDEBAR_WIDTH - 32
+        r_center_x = rx_panel + self.SIDEBAR_WIDTH // 2
+
+        title_surf = self.title_font.render('TETRIS', True, (240, 242, 250))
+        self.screen.blit(title_surf, title_surf.get_rect(center=(r_center_x, 38)))
+        pygame.draw.line(
+            self.screen, (48, 58, 84), (rx, 66), (rx + r_inner_w, 66), 2
+        )
+
+        self.screen.blit(
+            self.text_font.render('NEXT', True, (155, 170, 197)), (rx, 84)
+        )
+
+        next_box = pygame.Rect(rx, 108, r_inner_w, 336)
+        pygame.draw.rect(self.screen, (13, 17, 28), next_box, border_radius=8)
+        pygame.draw.rect(self.screen, (56, 72, 108), next_box, 1, border_radius=8)
+
+        upcoming = list(next_kinds)[:3] if next_kinds else []
+
+        slot0 = pygame.Rect(rx + 8, 118, r_inner_w - 16, 98)
+        pygame.draw.rect(self.screen, (19, 25, 42), slot0, border_radius=6)
+        pygame.draw.rect(self.screen, (86, 112, 165), slot0, 1, border_radius=6)
+        if len(upcoming) >= 1:
+            self._draw_piece_preview(upcoming[0], slot0, cell_size=22)
+
+        pygame.draw.line(
+            self.screen,
+            (38, 48, 72),
+            (rx + 14, 228),
+            (rx + r_inner_w - 14, 228),
+            1,
+        )
+
+        slot1 = pygame.Rect(rx + 8, 238, r_inner_w - 16, 90)
+        if len(upcoming) >= 2:
+            self._draw_piece_preview(upcoming[1], slot1, cell_size=19)
+
+        pygame.draw.line(
+            self.screen,
+            (30, 38, 58),
+            (rx + 22, 336),
+            (rx + r_inner_w - 22, 336),
+            1,
+        )
+
+        slot2 = pygame.Rect(rx + 8, 344, r_inner_w - 16, 90)
+        if len(upcoming) >= 3:
+            self._draw_piece_preview(upcoming[2], slot2, cell_size=19)
+
+        bag_badge = pygame.Rect(rx, self.board_height - 54, r_inner_w, 28)
+        pygame.draw.rect(self.screen, (15, 19, 30), bag_badge, border_radius=6)
+        pygame.draw.rect(self.screen, (46, 58, 86), bag_badge, 1, border_radius=6)
+        bag_surf = self.hint_font.render('7-BAG RANDOM', True, (118, 136, 170))
+        self.screen.blit(bag_surf, bag_surf.get_rect(center=bag_badge.center))
 
         if flip:
             pygame.display.flip()
@@ -824,21 +969,30 @@ class Menu:
         self.screen.blit(footer, footer.get_rect(center=(self.width // 2, 576)))
         pygame.display.flip()
 
+    def _board_center_x(self):
+        board_w = self.width - Renderer.LEFT_PANEL_WIDTH - Renderer.SIDEBAR_WIDTH
+        return Renderer.LEFT_PANEL_WIDTH + board_w // 2
+
     def _draw_overlay(self, board_alpha=195, sidebar_alpha=110):
-        board_w = self.width - Renderer.SIDEBAR_WIDTH
+        left_w = Renderer.LEFT_PANEL_WIDTH
+        right_w = Renderer.SIDEBAR_WIDTH
+        board_w = self.width - left_w - right_w
+
+        left_overlay = pygame.Surface((left_w, self.height), pygame.SRCALPHA)
+        left_overlay.fill((8, 10, 18, sidebar_alpha))
+        self.screen.blit(left_overlay, (0, 0))
+
         board_overlay = pygame.Surface((board_w, self.height), pygame.SRCALPHA)
         board_overlay.fill((8, 10, 18, board_alpha))
-        self.screen.blit(board_overlay, (0, 0))
+        self.screen.blit(board_overlay, (left_w, 0))
 
-        side_overlay = pygame.Surface(
-            (Renderer.SIDEBAR_WIDTH, self.height), pygame.SRCALPHA
-        )
-        side_overlay.fill((8, 10, 18, sidebar_alpha))
-        self.screen.blit(side_overlay, (board_w, 0))
+        right_overlay = pygame.Surface((right_w, self.height), pygame.SRCALPHA)
+        right_overlay.fill((8, 10, 18, sidebar_alpha))
+        self.screen.blit(right_overlay, (left_w + board_w, 0))
 
     def draw_pause_menu(self, difficulty="NORMAL"):
         self._draw_overlay(board_alpha=190, sidebar_alpha=105)
-        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+        center_x = self._board_center_x()
 
         card = pygame.Rect(center_x - 168, 72, 336, 456)
         pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
@@ -876,7 +1030,7 @@ class Menu:
 
     def draw_game_over(self, score, best_score, lines_cleared):
         self._draw_overlay(board_alpha=205, sidebar_alpha=115)
-        center_x = (self.width - Renderer.SIDEBAR_WIDTH) // 2
+        center_x = self._board_center_x()
 
         card = pygame.Rect(center_x - 172, 72, 344, 456)
         pygame.draw.rect(self.screen, (20, 25, 40), card, border_radius=12)
